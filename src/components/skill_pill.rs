@@ -5,6 +5,7 @@ use yew::prelude::*;
 pub enum SkillKind {
     Language,
     Web,
+    Ai,
     Design,
 }
 
@@ -14,6 +15,7 @@ impl SkillKind {
         match self {
             SkillKind::Language => "skill-language",
             SkillKind::Web => "skill-web",
+            SkillKind::Ai => "skill-ai",
             SkillKind::Design => "skill-design",
         }
     }

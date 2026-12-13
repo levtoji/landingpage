@@ -625,7 +625,7 @@ pub fn NeverHaveIEver() -> Html {
         html! {
             <button
                 class={classes!("px-3", "py-1", "rounded-full", "text-sm", "font-semibold", "transition",
-                    if active { "bg-white text-pink-600" } else { "text-white/80 hover:text-white" })}
+                    if active { "bg-white text-pink-700 shadow" } else { "text-white/80 hover:text-white" })}
                 aria-pressed={active.to_string()}
                 onclick={Callback::from(move |_| state.dispatch(Action::SetLang(l)))}
             >{label}</button>
@@ -638,8 +638,8 @@ pub fn NeverHaveIEver() -> Html {
         html! {
             <button
                 class={classes!("px-3", "py-1.5", "rounded-full", "text-sm", "font-bold", "transition", "border-2",
-                    if active { "bg-lime-500 border-lime-500 text-white hover:bg-lime-600" }
-                    else { "border-white/40 text-white/70 hover:border-white hover:text-white" })}
+                    if active { "chip-active" }
+                    else { "border-white/40 text-white/80 hover:border-white hover:text-white" })}
                 aria-pressed={active.to_string()}
                 onclick={Callback::from(move |_| act(&state, Action::ToggleCategory(c)))}
             >{format!("{} {}", c.emoji(), c.label(lang))}</button>
@@ -652,8 +652,8 @@ pub fn NeverHaveIEver() -> Html {
         html! {
             <button
                 class={classes!("px-3", "py-1.5", "rounded-full", "text-sm", "font-bold", "transition", "border-2",
-                    if active { "bg-lime-500 border-lime-500 text-white hover:bg-lime-600" }
-                    else { "border-white/40 text-white/70 hover:border-white hover:text-white" })}
+                    if active { "chip-active" }
+                    else { "border-white/40 text-white/80 hover:border-white hover:text-white" })}
                 aria-pressed={active.to_string()}
                 onclick={Callback::from(move |_| act(&state, Action::ToggleCustom))}
             >{format!("✍️ {} ({})", t("Eigene", "Your own"), count)}</button>
@@ -663,7 +663,7 @@ pub fn NeverHaveIEver() -> Html {
     let total = game.deck.len();
     let card = if let Some(winner) = game.winner() {
         html! {
-            <div class="nhie-card brand-gradient text-center space-y-6" key="winner">
+            <div class="nhie-card glass-panel text-center space-y-6" key="winner">
                 <p class="text-6xl motion-safe:animate-bounce">{"🏆"}</p>
                 <p class="text-3xl font-bold">
                     { match lang { Lang::De => format!("{} gewinnt!", winner.name), Lang::En => format!("{} wins!", winner.name) } }
@@ -672,7 +672,7 @@ pub fn NeverHaveIEver() -> Html {
                 { ranking_list(game) }
                 if is_host {
                     <button onclick={on_new_round.clone()}
-                        class="bg-lime-500 hover:bg-lime-600 text-white font-bold py-3 px-6 rounded-full shadow">
+                        class="btn-primary font-bold py-3 px-6 rounded-full">
                         {t("Neue Runde", "New round")}
                     </button>
                 } else {
@@ -682,7 +682,7 @@ pub fn NeverHaveIEver() -> Html {
         }
     } else if total == 0 {
         html! {
-            <div class="nhie-card brand-gradient text-center">
+            <div class="nhie-card glass-panel text-center">
                 <p class="text-2xl font-semibold">
                     { if is_host { t("Wähle mindestens eine Kategorie.", "Pick at least one category.") }
                       else { t("Warte auf den Host …", "Waiting for the host …") } }
@@ -691,13 +691,13 @@ pub fn NeverHaveIEver() -> Html {
         }
     } else if game.finished() {
         html! {
-            <div class="nhie-card brand-gradient text-center space-y-6" key="done">
+            <div class="nhie-card glass-panel text-center space-y-6" key="done">
                 <p class="text-5xl">{"🏁"}</p>
                 <p class="text-2xl font-semibold">{t("Alle Karten gespielt!", "That's all the cards!")}</p>
                 if !game.players.is_empty() { { ranking_list(game) } }
                 if is_host {
                     <button onclick={on_reshuffle}
-                        class="bg-lime-500 hover:bg-lime-600 text-white font-bold py-3 px-6 rounded-full shadow">
+                        class="btn-primary font-bold py-3 px-6 rounded-full">
                         {t("Neu mischen", "Shuffle again")}
                     </button>
                 } else {
@@ -713,7 +713,7 @@ pub fn NeverHaveIEver() -> Html {
         };
         html! {
             <button key={game.pos} onclick={on_next.clone()}
-                class="nhie-card brand-gradient text-left cursor-pointer focus-visible:outline-4 focus-visible:outline-lime-400">
+                class="nhie-card glass-panel text-left cursor-pointer focus-visible:outline-4 focus-visible:outline-lime-400">
                 <span class="block text-sm uppercase tracking-widest text-white/80 mb-4">{label}</span>
                 <span class="block text-xl sm:text-2xl font-medium text-white/90 mb-2">
                     {t("Ich hab noch nie …", "Never have I ever …")}
@@ -741,7 +741,7 @@ pub fn NeverHaveIEver() -> Html {
         html! {
             <button
                 class={classes!("px-3", "py-2", "rounded-xl", "text-sm", "font-semibold", "border-2", "transition", "flex", "items-center", "gap-2",
-                    if answered { "bg-white text-pink-600 border-white" }
+                    if answered { "bg-white text-pink-700 border-white shadow" }
                     else if out { "border-white/20 text-white/40 line-through" }
                     else if mine { "border-white/40 text-white hover:border-white" }
                     else { "border-white/20 text-white/70" },
@@ -760,7 +760,7 @@ pub fn NeverHaveIEver() -> Html {
         <main class="min-h-screen flex flex-col items-center px-4 py-6 sm:py-10 text-white">
             <header class="w-full max-w-2xl flex items-center justify-between gap-4 mb-6">
                 <Link<Route> to={Route::Home} classes="text-sm text-white/70 hover:text-white">{"← Lev Perschin"}</Link<Route>>
-                <div class="flex rounded-full bg-white/10 p-1" role="group" aria-label="Language">
+                <div class="flex rounded-full glass-surface p-1" role="group" aria-label="Language">
                     { lang_button(Lang::De, "DE") }
                     { lang_button(Lang::En, "EN") }
                 </div>
@@ -807,14 +807,14 @@ pub fn NeverHaveIEver() -> Html {
 
             <div class="w-full max-w-2xl flex items-center justify-between mt-6">
                 <button onclick={on_prev} disabled={game.pos == 0 || total == 0}
-                    class="px-5 py-3 rounded-full font-semibold border-2 border-white/40 hover:border-white disabled:opacity-30 disabled:hover:border-white/40">
+                    class="btn-glass px-5 py-3 rounded-full font-semibold">
                     {t("← Zurück", "← Back")}
                 </button>
                 <span class="text-white/70 tabular-nums" aria-live="polite">
                     { if total > 0 { format!("{} / {}", (game.pos + 1).min(total), total) } else { String::new() } }
                 </span>
                 <button onclick={on_next} disabled={game.finished()}
-                    class="px-5 py-3 rounded-full font-bold bg-lime-500 hover:bg-lime-600 disabled:opacity-30 disabled:hover:bg-lime-500">
+                    class="btn-primary px-5 py-3 rounded-full font-bold">
                     {t("Weiter →", "Next →")}
                 </button>
             </div>
@@ -866,7 +866,7 @@ fn PlayerSetup(props: &PlayerSetupProps) -> Html {
         html! {
             <button type="button"
                 class={classes!("px-3", "py-1.5", "rounded-full", "text-sm", "font-semibold", "transition",
-                    if active { "bg-white text-pink-600" } else { "text-white/80 hover:text-white" })}
+                    if active { "bg-white text-pink-700 shadow" } else { "text-white/80 hover:text-white" })}
                 aria-pressed={active.to_string()}
                 onclick={Callback::from(move |_| state.dispatch(Action::SetMode(mode)))}
             >{label}</button>
@@ -891,7 +891,7 @@ fn PlayerSetup(props: &PlayerSetupProps) -> Html {
     let full = game.players.len() >= MAX_PLAYERS;
 
     html! {
-        <details class="w-full max-w-2xl mt-8 rounded-2xl bg-white/5 border border-white/10" open={!game.players.is_empty()}>
+        <details class="w-full max-w-2xl mt-8 rounded-2xl glass-surface" open={!game.players.is_empty()}>
             <summary class="cursor-pointer select-none px-5 py-4 font-semibold">
                 { format!("👥 {} ({})", t("Spieler", "Players"), game.players.len()) }
                 <span class="font-normal text-white/60">{ t(" – optional, zählt Punkte oder Finger", " – optional, keeps score") }</span>
@@ -903,7 +903,7 @@ fn PlayerSetup(props: &PlayerSetupProps) -> Html {
                         aria-label={t("Name des Spielers", "Player name")}
                         class="flex-1 min-w-0 rounded-full bg-white/10 border-2 border-white/20 focus:border-lime-400 outline-none px-4 py-2 placeholder:text-white/40" />
                     <button type="submit" disabled={full}
-                        class="px-4 py-2 rounded-full font-bold bg-lime-500 hover:bg-lime-600 disabled:opacity-30">
+                        class="btn-primary px-4 py-2 rounded-full font-bold">
                         {t("Hinzufügen", "Add")}
                     </button>
                 </form>
@@ -914,7 +914,7 @@ fn PlayerSetup(props: &PlayerSetupProps) -> Html {
 
                 <div class="flex flex-wrap items-center gap-2">
                     <span class="text-sm text-white/60">{t("Modus:", "Mode:")}</span>
-                    <div class="flex flex-wrap rounded-full bg-white/10 p-1" role="group">
+                    <div class="flex flex-wrap rounded-full glass-surface p-1" role="group">
                         { mode_button(Mode::Points, t("Punkte zählen", "Count points").to_string()) }
                         { for FINGER_OPTIONS.iter().map(|&n| mode_button(Mode::Fingers(n), format!("🖐 {n} {}", t("Finger", "fingers")))) }
                     </div>
@@ -979,7 +979,7 @@ fn CustomQuestions(props: &CustomQuestionsProps) -> Html {
     });
 
     html! {
-        <details class="w-full max-w-2xl mt-4 rounded-2xl bg-white/5 border border-white/10">
+        <details class="w-full max-w-2xl mt-4 rounded-2xl glass-surface">
             <summary class="cursor-pointer select-none px-5 py-4 font-semibold">
                 { format!("✍️ {} ({})", t("Eigene Fragen", "Your own questions"), game.custom().len()) }
                 <span class="font-normal text-white/60">{ t(" – kommt als nächste Karte", " – comes up next") }</span>
@@ -992,7 +992,7 @@ fn CustomQuestions(props: &CustomQuestionsProps) -> Html {
                             placeholder={t("… im Regen getanzt.", "… danced in the rain.")}
                             class="flex-1 min-w-0 rounded-full bg-white/10 border-2 border-white/20 focus:border-lime-400 outline-none px-4 py-2 placeholder:text-white/40" />
                         <button type="submit" disabled={full}
-                            class="px-4 py-2 rounded-full font-bold bg-lime-500 hover:bg-lime-600 disabled:opacity-30">
+                            class="btn-primary px-4 py-2 rounded-full font-bold">
                             {t("Hinzufügen", "Add")}
                         </button>
                     </div>
@@ -1076,7 +1076,7 @@ fn OnlineLobby(props: &OnlineLobbyProps) -> Html {
 
     let input_class = "min-w-0 rounded-full bg-white/10 border-2 border-white/20 focus:border-lime-400 outline-none px-4 py-2 placeholder:text-white/40";
     html! {
-        <details class="w-full max-w-2xl mt-8 rounded-2xl bg-white/5 border border-white/10" open={invite.is_some()}>
+        <details class="w-full max-w-2xl mt-8 rounded-2xl glass-surface" open={invite.is_some()}>
             <summary class="cursor-pointer select-none px-5 py-4 font-semibold">
                 { format!("🌐 {}", t("Online spielen", "Play online")) }
                 <span class="font-normal text-white/60">{ t(" – jeder auf seinem eigenen Handy", " – everyone on their own phone") }</span>
@@ -1092,7 +1092,7 @@ fn OnlineLobby(props: &OnlineLobbyProps) -> Html {
                         placeholder={t("Raum-Code", "Room code")} aria-label={t("Raum-Code", "Room code")}
                         class={classes!(input_class, "flex-1", "uppercase", "tracking-widest", "font-bold")} />
                     <button type="submit" disabled={*busy}
-                        class="px-4 py-2 rounded-full font-bold bg-lime-500 hover:bg-lime-600 disabled:opacity-30">
+                        class="btn-primary px-4 py-2 rounded-full font-bold">
                         {t("Beitreten", "Join")}
                     </button>
                 </div>
@@ -1100,7 +1100,7 @@ fn OnlineLobby(props: &OnlineLobbyProps) -> Html {
                     <span class="h-px flex-1 bg-white/20"></span>{t("oder", "or")}<span class="h-px flex-1 bg-white/20"></span>
                 </div>
                 <button type="button" onclick={on_create} disabled={*busy}
-                    class="w-full px-4 py-2 rounded-full font-bold border-2 border-white/40 hover:border-white disabled:opacity-30">
+                    class="btn-glass w-full px-4 py-2 rounded-full font-bold">
                     {t("Neuen Raum erstellen", "Create a new room")}
                 </button>
                 <p class="text-xs text-white/50">
@@ -1174,7 +1174,7 @@ fn RoomBar(props: &RoomBarProps) -> Html {
         html! {
             <button type="button"
                 class={classes!("px-3", "py-1", "rounded-full", "text-xs", "font-semibold", "transition",
-                    if active { "bg-white text-pink-600" } else { "text-white/80 hover:text-white" })}
+                    if active { "bg-white text-pink-700 shadow" } else { "text-white/80 hover:text-white" })}
                 aria-pressed={active.to_string()}
                 onclick={Callback::from(move |_| act(&state, Action::SetMode(mode)))}
             >{label}</button>
@@ -1187,7 +1187,7 @@ fn RoomBar(props: &RoomBarProps) -> Html {
         let removable = host && id != props.me;
         html! {
             <li class={classes!("flex", "items-center", "gap-1", "rounded-full", "pl-3", "py-1", "text-sm",
-                if id == props.me { "bg-lime-500/30" } else { "bg-white/10" },
+                if id == props.me { "bg-lime-400/25 ring-1 ring-lime-300/50" } else { "bg-white/10" },
                 if removable { "pr-1" } else { "pr-3" })}>
                 if p.host { <span title={t("Host", "Host")}>{"👑"}</span> }
                 <span>{&p.name}</span>
@@ -1203,22 +1203,22 @@ fn RoomBar(props: &RoomBarProps) -> Html {
     });
 
     html! {
-        <section class="w-full max-w-2xl mb-6 rounded-2xl bg-white/10 border border-white/15 p-4 space-y-3" aria-label={t("Online-Raum", "Online room")}>
+        <section class="w-full max-w-2xl mb-6 rounded-2xl glass-surface p-4 space-y-3" aria-label={t("Online-Raum", "Online room")}>
             <div class="flex flex-wrap items-center gap-3">
                 <span class="text-sm text-white/70">{t("Raum", "Room")}</span>
                 <span class="text-2xl font-bold tracking-[0.3em]">{&room.code}</span>
                 <button type="button" onclick={on_share}
-                    class="px-3 py-1.5 rounded-full text-sm font-bold bg-lime-500 hover:bg-lime-600">
+                    class="btn-primary px-3 py-1.5 rounded-full text-sm font-bold">
                     { if *copied { t("✓ Link kopiert", "✓ Link copied") } else { t("🔗 Einladen", "🔗 Invite") } }
                 </button>
                 <button type="button" onclick={on_leave}
-                    class="ml-auto px-3 py-1.5 rounded-full text-sm border-2 border-white/30 hover:border-white">
+                    class="btn-glass ml-auto px-3 py-1.5 rounded-full text-sm">
                     {t("Verlassen", "Leave")}
                 </button>
             </div>
             <ul class="flex flex-wrap gap-2">{ for players }</ul>
             if host {
-                <div class="flex flex-wrap rounded-full bg-white/10 p-1 w-fit" role="group" aria-label={t("Modus", "Mode")}>
+                <div class="flex flex-wrap rounded-full glass-surface p-1 w-fit" role="group" aria-label={t("Modus", "Mode")}>
                     { mode_button(Mode::Points, t("Punkte", "Points").to_string()) }
                     { for FINGER_OPTIONS.iter().map(|&n| mode_button(Mode::Fingers(n), format!("🖐 {n}"))) }
                 </div>

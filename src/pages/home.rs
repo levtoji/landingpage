@@ -19,6 +19,10 @@ const SKILLS: &[(&str, SkillKind)] = &[
     ("CSS (Tailwind)", SkillKind::Web),
     ("XML/YAML", SkillKind::Web),
     ("Git", SkillKind::Web),
+    ("Homelab", SkillKind::Web),
+    ("Claude (Opus)", SkillKind::Ai),
+    ("GitHub Copilot", SkillKind::Ai),
+    ("OpenCode", SkillKind::Ai),
     ("Unity", SkillKind::Design),
     ("Augmented Reality", SkillKind::Design),
     ("Virtual Reality", SkillKind::Design),
@@ -40,11 +44,13 @@ pub fn Home() -> Html {
 
     html! {
         <main class="grid place-items-center min-h-screen px-4 py-8 sm:p-6">
-            <article class="w-full max-w-3xl p-6 sm:p-8 rounded-xl shadow-lg brand-gradient text-slate-100 space-y-4 drop-shadow-md">
+            <div class="relative w-full max-w-3xl">
+            <article class="glass-panel p-6 sm:p-8 rounded-3xl space-y-4">
                 <h1 class="text-xl font-medium text-center">{"Lev Perschin"}</h1>
                 <p>{"Hi, ich bin Lev, Backend-Entwickler bei LYNQTECH. LYNQTECH baut eine cloudbasierte Vertriebs- und Abrechnungsplattform für Energieversorger, mein Alltag sind C# und .NET. Außerdem bin ich AWS Certified Developer – Associate."}</p>
                 <p>{"Davor habe ich meinen Master in Informatik an der Technischen Universität Hamburg gemacht und dort mehrere Jahre als wissenschaftliche Hilfskraft am Institut für Produktionsmanagement und -technik (IPMT) gearbeitet. Am IPMT habe ich Lernsoftware in Virtual und Augmented Reality für Microsoft HoloLens, HTC-VR-Brillen und Tablets entwickelt, als Alternative zu klassischen Schulungen in der Industrie. 2017 haben wir als Team beim DigiRace von VW Nutzfahrzeuge in Hannover mit einer AR-Software den 1. Platz gewonnen."}</p>
-                <p>{"In meiner Freizeit programmiere ich am liebsten in Rust – auch diese Seite ist damit gebaut, mit Yew und Tailwind CSS."}</p>
+                <p>{"KI ist ein großes Thema für mich: Ich habe mit OpenCode, Claude und GitHub Copilot gearbeitet und arbeite inzwischen vor allem mit Claude Opus. Damit schnell mal ein neues Projekt hochzuziehen, macht mir viel Spaß."}</p>
+                <p>{"In meiner Freizeit kümmere ich mich viel um mein Homelab und programmiere am liebsten in Rust – auch diese Seite ist damit gebaut, mit Yew und Tailwind CSS."}</p>
 
                 <nav class="flex justify-center gap-2" aria-label="Profile">
                     <SocialLink label="LinkedIn" href="https://www.linkedin.com/in/lev-perschin-96082629a" icon={Icon::LinkedIn} />
@@ -64,6 +70,7 @@ pub fn Home() -> Html {
                     </Link<Route>>
                 </p>
             </article>
+            </div>
         </main>
     }
 }
