@@ -7,6 +7,7 @@ pub const MAX_PLAYERS: usize = 12;
 pub const MAX_NAME_LEN: usize = 20;
 pub const MAX_CUSTOM: usize = 100;
 pub const MAX_CUSTOM_LEN: usize = 140;
+pub const FINGER_OPTIONS: [u32; 3] = [3, 5, 10];
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Player {
@@ -24,11 +25,61 @@ pub enum Mode {
     Fingers(u32),
 }
 
+impl Mode {
+    /// Compact form used in storage and by the room server: `points` or `fingers:N`.
+    pub fn code(self) -> String {
+        match self {
+            Mode::Points => "points".into(),
+            Mode::Fingers(n) => format!("fingers:{n}"),
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Mode> {
+        if code == "points" {
+            return Some(Mode::Points);
+        }
+        code.strip_prefix("fingers:")
+            .and_then(|n| n.parse().ok())
+            .filter(|n| FINGER_OPTIONS.contains(n))
+            .map(Mode::Fingers)
+    }
+}
+
 /// A card in the deck: one of the built-in questions or one the players wrote.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Card {
     Builtin(usize),
     Custom(usize),
+}
+
+impl Card {
+    /// Compact form used by the room server: `b12` or `c0`.
+    pub fn code(self) -> String {
+        match self {
+            Card::Builtin(i) => format!("b{i}"),
+            Card::Custom(i) => format!("c{i}"),
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Card> {
+        let (kind, index) = code.split_at_checked(1)?;
+        let index: usize = index.parse().ok()?;
+        match kind {
+            "b" if index < QUESTIONS.len() => Some(Card::Builtin(index)),
+            "c" => Some(Card::Custom(index)),
+            _ => None,
+        }
+    }
+}
+
+/// A game as the room server sends it, already decoded.
+pub struct RoomSnapshot {
+    pub mode: Mode,
+    pub deck: Vec<Card>,
+    pub custom: Vec<String>,
+    pub pos: usize,
+    pub players: Vec<Player>,
+    pub answered: HashMap<usize, HashSet<u32>>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -135,6 +186,40 @@ impl Game {
         game.custom_enabled = !game.custom.is_empty();
         game.shuffle(rand);
         game
+    }
+
+    /// A read-only view of an online room, rendered like a local game.
+    pub fn from_room(lang: Lang, room: RoomSnapshot) -> Self {
+        let custom_count = room.custom.len();
+        let deck = room
+            .deck
+            .into_iter()
+            .filter(|c| !matches!(c, Card::Custom(i) if *i >= custom_count))
+            .collect::<Vec<_>>();
+        Self {
+            lang,
+            categories: default_categories(),
+            custom_enabled: custom_count > 0,
+            pos: room.pos.min(deck.len()),
+            deck,
+            next_id: room.players.iter().map(|p| p.id + 1).max().unwrap_or(0),
+            players: room.players,
+            mode: room.mode,
+            custom: room.custom,
+            answered: room.answered,
+        }
+    }
+
+    /// A fresh deck from the current selection, encoded for the room server,
+    /// together with the own questions it refers to.
+    pub fn deal_codes(&self, rand: impl FnMut(u32) -> u32) -> (Vec<String>, Vec<String>) {
+        let custom = if self.custom_enabled {
+            self.custom.clone()
+        } else {
+            Vec::new()
+        };
+        let deck = new_deck(&self.categories, custom.len(), rand);
+        (deck.into_iter().map(Card::code).collect(), custom)
     }
 
     /// Deals a fresh deck from the current selection; scores are kept.
@@ -532,5 +617,61 @@ mod tests {
         assert_eq!(places(&g), ["1A", "1B", "3C"]);
         g.set_mode(Mode::Fingers(5));
         assert_eq!(places(&g), ["1C", "2A", "2B"]);
+    }
+
+    #[test]
+    fn codes_round_trip() {
+        for mode in [Mode::Points, Mode::Fingers(3), Mode::Fingers(10)] {
+            assert_eq!(Mode::from_code(&mode.code()), Some(mode));
+        }
+        assert_eq!(Mode::from_code("fingers:4"), None);
+        for card in [
+            Card::Builtin(0),
+            Card::Builtin(QUESTIONS.len() - 1),
+            Card::Custom(7),
+        ] {
+            assert_eq!(Card::from_code(&card.code()), Some(card));
+        }
+        for bad in ["", "b", "x1", "b-1", &format!("b{}", QUESTIONS.len()), "ä1"] {
+            assert_eq!(Card::from_code(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_room_snapshot_becomes_a_playable_view() {
+        let players = vec![
+            Player {
+                id: 3,
+                name: "A".into(),
+                score: 1,
+            },
+            Player {
+                id: 7,
+                name: "B".into(),
+                score: 0,
+            },
+        ];
+        let answered = HashMap::from([(1, HashSet::from([3]))]);
+        let g = Game::from_room(
+            Lang::De,
+            RoomSnapshot {
+                mode: Mode::Points,
+                deck: vec![Card::Builtin(0), Card::Custom(0), Card::Custom(5)],
+                custom: vec!["eigene Frage.".into()],
+                pos: 1,
+                players,
+                answered,
+            },
+        );
+        assert_eq!(g.deck.len(), 2, "cards without text are dropped");
+        assert_eq!(
+            g.card_text(g.current().unwrap(), Lang::De).1,
+            "eigene Frage."
+        );
+        assert!(g.has_answered(3));
+        assert_eq!(g.answered_count(), 1);
+        let (deck, custom) = g.deal_codes(keep);
+        assert_eq!(custom.len(), 1);
+        assert!(deck.contains(&"c0".to_string()));
     }
 }

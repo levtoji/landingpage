@@ -55,6 +55,17 @@ jobs:
       - name: Tests
         run: cargo test --locked
 
+      # The online mode's room server: lint it and run the end-to-end test
+      # against PHP's built-in server (PHP ships with the runner image).
+      - name: API tests
+        run: |
+          php -v
+          for f in api/*.php; do php -l "$f"; done
+          export NHIE_DATA_DIR="$RUNNER_TEMP/nhie-data"
+          php -S 127.0.0.1:8099 -t api > "$RUNNER_TEMP/php.log" 2>&1 &
+          sleep 1
+          python3 tests/api_test.py http://127.0.0.1:8099/nhie.php || { cat "$RUNNER_TEMP/php.log"; exit 1; }
+
       - name: Trunk build
         run: trunk build --release --locked
 

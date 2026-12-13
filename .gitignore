@@ -1,3 +1,6 @@
 /target
 
 /dist
+
+# Online rooms created while testing the API locally
+/api/data

@@ -1,14 +1,18 @@
 //! "Never have I ever" party game, served at `/never-have-i-ever`.
 
+mod online;
 mod questions;
 mod state;
 
 use crate::rng;
 use crate::route::Route;
 use gloo_events::{EventListener, EventListenerOptions};
+use gloo_timers::callback::Interval;
+use online::{ApiError, Room, Session, Update};
 use questions::{Category, Lang};
-use state::{Game, MAX_CUSTOM, MAX_CUSTOM_LEN, MAX_NAME_LEN, MAX_PLAYERS, Mode};
-use std::cell::RefCell;
+use serde_json::json;
+use state::{FINGER_OPTIONS, Game, MAX_CUSTOM, MAX_CUSTOM_LEN, MAX_NAME_LEN, MAX_PLAYERS, Mode};
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use web_sys::HtmlInputElement;
@@ -19,9 +23,10 @@ const LANG_KEY: &str = "nhie-lang";
 const PLAYERS_KEY: &str = "nhie-players";
 const MODE_KEY: &str = "nhie-mode";
 const CUSTOM_KEY: &str = "nhie-custom";
+const SESSION_KEY: &str = "nhie-online";
+const ONLINE_NAME_KEY: &str = "nhie-online-name";
 /// Minimum horizontal finger travel (px) that counts as a swipe.
 const SWIPE_PX: i32 = 60;
-const FINGER_OPTIONS: [u32; 3] = [3, 5, 10];
 
 fn storage() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok()?
@@ -45,18 +50,43 @@ fn initial_lang() -> Lang {
     }
 }
 
-fn mode_to_str(mode: Mode) -> String {
-    match mode {
-        Mode::Points => "points".into(),
-        Mode::Fingers(n) => format!("fingers:{n}"),
+fn remove(key: &str) {
+    if let Some(s) = storage() {
+        let _ = s.remove_item(key);
     }
 }
 
-fn mode_from_str(s: &str) -> Mode {
-    s.strip_prefix("fingers:")
-        .and_then(|n| n.parse().ok())
-        .filter(|n| FINGER_OPTIONS.contains(n))
-        .map_or(Mode::Points, Mode::Fingers)
+/// Room code from an invite link (`?room=ABCD`).
+fn url_room() -> Option<String> {
+    let search = web_sys::window()?.location().search().ok()?;
+    search
+        .trim_start_matches('?')
+        .split('&')
+        .find_map(|kv| kv.strip_prefix("room="))
+        .map(str::to_uppercase)
+        .filter(|c| c.len() == 4 && c.chars().all(|ch| ch.is_ascii_uppercase()))
+}
+
+/// Puts the room into the address bar so a reload (or a copied URL) rejoins it.
+fn set_url_room(code: Option<&str>) {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let path = window.location().pathname().unwrap_or_default();
+    let url = match code {
+        Some(code) => format!("{path}?room={code}"),
+        None => path,
+    };
+    if let Ok(history) = window.history() {
+        let _ = history.replace_state_with_url(&JsValue::NULL, "", Some(&url));
+    }
+}
+
+fn invite_link(code: &str) -> String {
+    let origin = web_sys::window()
+        .and_then(|w| w.location().origin().ok())
+        .unwrap_or_default();
+    format!("{origin}/never-have-i-ever?room={code}")
 }
 
 fn rand(n: u32) -> u32 {
@@ -69,20 +99,50 @@ fn lines(key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Wrapper so the game can be driven by `use_reducer`.
+/// The local game (one shared device) and, while connected, an online room.
 #[derive(PartialEq)]
-struct State(Game);
+struct State {
+    local: Game,
+    online: Option<Online>,
+    error: Option<ApiError>,
+}
+
+#[derive(Clone, PartialEq)]
+struct Online {
+    session: Session,
+    room: Room,
+    /// The room rendered as a game, so the same UI can show it.
+    game: Game,
+}
 
 impl State {
     fn init() -> Self {
-        let mode = load(MODE_KEY).map_or(Mode::Points, |s| mode_from_str(&s));
-        Self(Game::new(
-            initial_lang(),
-            lines(PLAYERS_KEY),
-            mode,
-            lines(CUSTOM_KEY),
-            rand,
-        ))
+        let mode = load(MODE_KEY)
+            .and_then(|s| Mode::from_code(&s))
+            .unwrap_or(Mode::Points);
+        Self {
+            local: Game::new(
+                initial_lang(),
+                lines(PLAYERS_KEY),
+                mode,
+                lines(CUSTOM_KEY),
+                rand,
+            ),
+            online: None,
+            error: None,
+        }
+    }
+
+    /// The game on screen.
+    fn game(&self) -> &Game {
+        self.online.as_ref().map_or(&self.local, |o| &o.game)
+    }
+
+    /// Offline everyone may change everything; online only the host.
+    fn is_host(&self) -> bool {
+        self.online
+            .as_ref()
+            .is_none_or(|o| o.room.is_host(o.session.id))
     }
 }
 
@@ -100,13 +160,22 @@ enum Action {
     ToggleAnswer(u32),
     SetMode(Mode),
     NewRound,
+    /// Entered a room (created, joined or restored after a reload).
+    Joined(Session, Room),
+    /// Newer room state from the server.
+    Room(Room),
+    /// Left the room, possibly because of an error.
+    Left(Option<ApiError>),
+    Error(Option<ApiError>),
 }
 
 impl Reducible for State {
     type Action = Action;
 
     fn reduce(self: Rc<Self>, action: Action) -> Rc<Self> {
-        let mut g = self.0.clone();
+        let mut g = self.local.clone();
+        let mut online = self.online.clone();
+        let mut error = self.error.clone();
         match action {
             Action::Next => g.next(),
             Action::Prev => g.prev(),
@@ -128,6 +197,9 @@ impl Reducible for State {
             Action::SetLang(l) => {
                 save(LANG_KEY, if l == Lang::De { "de" } else { "en" });
                 g.lang = l;
+                if let Some(o) = &mut online {
+                    o.game = o.room.to_game(l);
+                }
             }
             Action::AddPlayer(name) => {
                 g.add_player(&name);
@@ -139,14 +211,191 @@ impl Reducible for State {
                 g.reset_scores();
                 g.shuffle(rand);
             }
+            Action::Joined(session, room) => {
+                save(
+                    SESSION_KEY,
+                    &serde_json::to_string(&session).unwrap_or_default(),
+                );
+                let game = room.to_game(g.lang);
+                online = Some(Online {
+                    session,
+                    room,
+                    game,
+                });
+                error = None;
+            }
+            Action::Room(room) => {
+                if let Some(o) = &mut online {
+                    // Ignore late answers for another room or an older version.
+                    if room.code == o.session.code && room.v >= o.room.v {
+                        if room.has_player(o.session.id) {
+                            o.game = room.to_game(g.lang);
+                            o.room = room;
+                        } else {
+                            online = None;
+                            remove(SESSION_KEY);
+                            error = Some(ApiError("removed".into()));
+                        }
+                    }
+                }
+            }
+            Action::Left(why) => {
+                online = None;
+                remove(SESSION_KEY);
+                error = why;
+            }
+            Action::Error(e) => error = e,
         }
-        Rc::new(State(g))
+        Rc::new(State {
+            local: g,
+            online,
+            error,
+        })
     }
+}
+
+/// Sends a request for the room and feeds the answer back into the state.
+fn send_online(
+    dispatcher: UseReducerDispatcher<State>,
+    session: Session,
+    action: &'static str,
+    args: serde_json::Value,
+) {
+    wasm_bindgen_futures::spawn_local(async move {
+        match online::send(&session, action, args).await {
+            Ok(Update::Room(room)) => dispatcher.dispatch(Action::Room(room)),
+            Ok(Update::Closed) => dispatcher.dispatch(Action::Left(None)),
+            Ok(Update::Unchanged) => {}
+            Err(e) if matches!(e.0.as_str(), "no_room" | "not_in_room") => {
+                dispatcher.dispatch(Action::Left(Some(e)))
+            }
+            Err(e) => dispatcher.dispatch(Action::Error(Some(e))),
+        }
+    });
+}
+
+/// Runs a user action: locally it goes straight into the reducer, in a room
+/// it becomes a request to the server (which then sends the new state).
+fn act(state: &UseReducerHandle<State>, action: Action) {
+    let Some(o) = &state.online else {
+        state.dispatch(action);
+        return;
+    };
+    let session = o.session.clone();
+    let pos = o.room.pos;
+    let (name, args) = match action {
+        Action::Next => ("next", json!({ "from": pos })),
+        Action::Prev => ("prev", json!({ "from": pos })),
+        Action::ToggleAnswer(id) if id == session.id => ("answer", json!({ "pos": pos })),
+        // You can only answer for yourself.
+        Action::ToggleAnswer(_) => return,
+        Action::SetMode(m) => ("mode", json!({ "mode": m.code() })),
+        Action::RemovePlayer(id) => ("remove", json!({ "id": id })),
+        Action::Reshuffle | Action::NewRound => {
+            let reset = matches!(action, Action::NewRound);
+            let (deck, custom) = state.local.deal_codes(rand);
+            (
+                "deal",
+                json!({ "deck": deck, "custom": custom, "reset_scores": reset }),
+            )
+        }
+        Action::ToggleCategory(_) | Action::ToggleCustom => {
+            // Keep the host's selection locally and deal the room a matching deck.
+            let mut g = state.local.clone();
+            match action {
+                Action::ToggleCategory(c) => {
+                    if !g.categories.remove(&c) {
+                        g.categories.insert(c);
+                    }
+                }
+                _ => g.custom_enabled = !g.custom_enabled,
+            }
+            let (deck, custom) = g.deal_codes(rand);
+            state.dispatch(action);
+            (
+                "deal",
+                json!({ "deck": deck, "custom": custom, "reset_scores": false }),
+            )
+        }
+        other => {
+            state.dispatch(other);
+            return;
+        }
+    };
+    send_online(state.dispatcher(), session, name, args);
+}
+
+/// Restores a room after a reload and keeps an open room up to date.
+#[hook]
+fn use_room_sync(latest: Rc<RefCell<UseReducerHandle<State>>>) {
+    let code = latest
+        .borrow()
+        .online
+        .as_ref()
+        .map(|o| o.session.code.clone());
+
+    {
+        let latest = latest.clone();
+        use_effect_with((), move |_| {
+            let session = load(SESSION_KEY).and_then(|s| serde_json::from_str::<Session>(&s).ok());
+            let invite = url_room();
+            if let Some(session) = session.filter(|s| invite.as_ref().is_none_or(|c| *c == s.code))
+            {
+                let dispatcher = latest.borrow().dispatcher();
+                wasm_bindgen_futures::spawn_local(async move {
+                    match online::fetch(&session.code, None).await {
+                        Ok(Update::Room(room)) if room.has_player(session.id) => {
+                            dispatcher.dispatch(Action::Joined(session, room))
+                        }
+                        Err(e) if e.0 == "network" => {}
+                        _ => dispatcher.dispatch(Action::Left(None)),
+                    }
+                });
+            }
+        });
+    }
+
+    let previous = use_mut_ref(|| None::<String>);
+    use_effect_with(code, move |code| {
+        // Address bar: show the room while in it, drop it after leaving.
+        if code.is_some() {
+            set_url_room(code.as_deref());
+        } else if previous.borrow().is_some() {
+            set_url_room(None);
+        }
+        *previous.borrow_mut() = code.clone();
+
+        let busy = Rc::new(Cell::new(false));
+        let interval = code.clone().map(|code| {
+            Interval::new(online::POLL_MS, move || {
+                let hidden = web_sys::window()
+                    .and_then(|w| w.document())
+                    .is_some_and(|d| d.hidden());
+                if hidden || busy.get() {
+                    return;
+                }
+                busy.set(true);
+                let handle = latest.borrow().clone();
+                let v = handle.online.as_ref().map(|o| o.room.v);
+                let dispatcher = handle.dispatcher();
+                let (code, busy) = (code.clone(), busy.clone());
+                wasm_bindgen_futures::spawn_local(async move {
+                    match online::fetch(&code, v).await {
+                        Ok(Update::Room(room)) => dispatcher.dispatch(Action::Room(room)),
+                        Err(e) if e.0 == "no_room" => dispatcher.dispatch(Action::Left(Some(e))),
+                        _ => {}
+                    }
+                    busy.set(false);
+                });
+            })
+        });
+        move || drop(interval)
+    });
 }
 
 /// Space / Enter / → = next card, ← = previous card. Ignored while typing or on buttons.
 #[hook]
-fn use_keyboard_controls(dispatcher: UseReducerDispatcher<State>) {
+fn use_keyboard_controls(latest: Rc<RefCell<UseReducerHandle<State>>>) {
     use_effect_with((), move |_| {
         let listener = web_sys::window().and_then(|w| w.document()).map(|doc| {
             // Non-passive so Space can be kept from scrolling the page.
@@ -166,13 +415,14 @@ fn use_keyboard_controls(dispatcher: UseReducerDispatcher<State>) {
                     if matches!(tag.as_str(), "INPUT" | "TEXTAREA" | "SELECT") {
                         return;
                     }
+                    let state = latest.borrow().clone();
                     match e.key().as_str() {
                         " " | "Enter" if tag != "BUTTON" => {
                             e.prevent_default();
-                            dispatcher.dispatch(Action::Next);
+                            act(&state, Action::Next);
                         }
-                        "ArrowRight" => dispatcher.dispatch(Action::Next),
-                        "ArrowLeft" => dispatcher.dispatch(Action::Prev),
+                        "ArrowRight" => act(&state, Action::Next),
+                        "ArrowLeft" => act(&state, Action::Prev),
                         _ => {}
                     }
                 },
@@ -269,7 +519,7 @@ fn use_swipe(state: UseReducerHandle<State>) -> (Callback<TouchEvent>, Callback<
         let (dx, dy) = (x1 - x0, y1 - y0);
         if dx.abs() >= SWIPE_PX && dx.abs() > dy.abs() * 2 {
             e.prevent_default(); // no click on the card afterwards
-            state.dispatch(if dx < 0 { Action::Next } else { Action::Prev });
+            act(&state, if dx < 0 { Action::Next } else { Action::Prev });
         }
     });
     (on_start, on_end)
@@ -320,11 +570,18 @@ fn ranking_list(game: &Game) -> Html {
 #[function_component]
 pub fn NeverHaveIEver() -> Html {
     let state = use_reducer(State::init);
-    let game = &state.0;
-    let lang = game.lang;
+    let game = state.game();
+    let lang = state.local.lang;
+    let is_online = state.online.is_some();
+    let is_host = state.is_host();
     let t = move |de: &'static str, en: &'static str| if lang == Lang::De { de } else { en };
 
-    use_keyboard_controls(state.dispatcher());
+    // Long-lived listeners need the newest state, not the one from their first render.
+    let latest = use_mut_ref(|| state.clone());
+    *latest.borrow_mut() = state.clone();
+
+    use_keyboard_controls(latest.clone());
+    use_room_sync(latest);
     use_wake_lock();
     let (on_touch_start, on_touch_end) = use_swipe(state.clone());
 
@@ -342,19 +599,20 @@ pub fn NeverHaveIEver() -> Html {
 
     // Remember the table between visits.
     {
-        let names: Vec<String> = game.players.iter().map(|p| p.name.clone()).collect();
-        use_effect_with((names, game.mode), |(names, mode)| {
+        let local = &state.local;
+        let names: Vec<String> = local.players.iter().map(|p| p.name.clone()).collect();
+        use_effect_with((names, local.mode), |(names, mode)| {
             save(PLAYERS_KEY, &names.join("\n"));
-            save(MODE_KEY, &mode_to_str(*mode));
+            save(MODE_KEY, &mode.code());
         });
-        use_effect_with(game.custom().to_vec(), |custom| {
+        use_effect_with(local.custom().to_vec(), |custom| {
             save(CUSTOM_KEY, &custom.join("\n"));
         });
     }
 
     let dispatch = |action: fn() -> Action| {
         let state = state.clone();
-        Callback::from(move |_: MouseEvent| state.dispatch(action()))
+        Callback::from(move |_: MouseEvent| act(&state, action()))
     };
     let on_next = dispatch(|| Action::Next);
     let on_prev = dispatch(|| Action::Prev);
@@ -375,7 +633,7 @@ pub fn NeverHaveIEver() -> Html {
     };
 
     let category_chips = Category::ALL.into_iter().map(|c| {
-        let active = game.categories.contains(&c);
+        let active = state.local.categories.contains(&c);
         let state = state.clone();
         html! {
             <button
@@ -383,12 +641,13 @@ pub fn NeverHaveIEver() -> Html {
                     if active { "bg-lime-500 border-lime-500 text-white hover:bg-lime-600" }
                     else { "border-white/40 text-white/70 hover:border-white hover:text-white" })}
                 aria-pressed={active.to_string()}
-                onclick={Callback::from(move |_| state.dispatch(Action::ToggleCategory(c)))}
+                onclick={Callback::from(move |_| act(&state, Action::ToggleCategory(c)))}
             >{format!("{} {}", c.emoji(), c.label(lang))}</button>
         }
     });
-    let custom_chip = (!game.custom().is_empty()).then(|| {
-        let active = game.custom_enabled;
+    let custom_chip = (!state.local.custom().is_empty()).then(|| {
+        let active = state.local.custom_enabled;
+        let count = state.local.custom().len();
         let state = state.clone();
         html! {
             <button
@@ -396,8 +655,8 @@ pub fn NeverHaveIEver() -> Html {
                     if active { "bg-lime-500 border-lime-500 text-white hover:bg-lime-600" }
                     else { "border-white/40 text-white/70 hover:border-white hover:text-white" })}
                 aria-pressed={active.to_string()}
-                onclick={Callback::from(move |_| state.dispatch(Action::ToggleCustom))}
-            >{format!("✍️ {} ({})", t("Eigene", "Your own"), game.custom().len())}</button>
+                onclick={Callback::from(move |_| act(&state, Action::ToggleCustom))}
+            >{format!("✍️ {} ({})", t("Eigene", "Your own"), count)}</button>
         }
     });
 
@@ -411,16 +670,23 @@ pub fn NeverHaveIEver() -> Html {
                 </p>
                 <p class="text-white/90">{t("Alle anderen haben keine Finger mehr.", "Everyone else is out of fingers.")}</p>
                 { ranking_list(game) }
-                <button onclick={on_new_round.clone()}
-                    class="bg-lime-500 hover:bg-lime-600 text-white font-bold py-3 px-6 rounded-full shadow">
-                    {t("Neue Runde", "New round")}
-                </button>
+                if is_host {
+                    <button onclick={on_new_round.clone()}
+                        class="bg-lime-500 hover:bg-lime-600 text-white font-bold py-3 px-6 rounded-full shadow">
+                        {t("Neue Runde", "New round")}
+                    </button>
+                } else {
+                    <p class="text-white/80">{t("Warte auf den Host …", "Waiting for the host …")}</p>
+                }
             </div>
         }
     } else if total == 0 {
         html! {
             <div class="nhie-card brand-gradient text-center">
-                <p class="text-2xl font-semibold">{t("Wähle mindestens eine Kategorie.", "Pick at least one category.")}</p>
+                <p class="text-2xl font-semibold">
+                    { if is_host { t("Wähle mindestens eine Kategorie.", "Pick at least one category.") }
+                      else { t("Warte auf den Host …", "Waiting for the host …") } }
+                </p>
             </div>
         }
     } else if game.finished() {
@@ -429,10 +695,14 @@ pub fn NeverHaveIEver() -> Html {
                 <p class="text-5xl">{"🏁"}</p>
                 <p class="text-2xl font-semibold">{t("Alle Karten gespielt!", "That's all the cards!")}</p>
                 if !game.players.is_empty() { { ranking_list(game) } }
-                <button onclick={on_reshuffle}
-                    class="bg-lime-500 hover:bg-lime-600 text-white font-bold py-3 px-6 rounded-full shadow">
-                    {t("Neu mischen", "Shuffle again")}
-                </button>
+                if is_host {
+                    <button onclick={on_reshuffle}
+                        class="bg-lime-500 hover:bg-lime-600 text-white font-bold py-3 px-6 rounded-full shadow">
+                        {t("Neu mischen", "Shuffle again")}
+                    </button>
+                } else {
+                    <p class="text-white/80">{t("Warte auf den Host …", "Waiting for the host …")}</p>
+                }
             </div>
         }
     } else if let Some(card) = game.current() {
@@ -457,10 +727,12 @@ pub fn NeverHaveIEver() -> Html {
 
     // "I have" buttons for each player on the current card.
     let show_answers = !game.players.is_empty() && !game.finished() && game.winner().is_none();
+    let me = state.online.as_ref().map(|o| o.session.id);
     let answer_buttons = game.players.iter().map(|p| {
         let answered = game.has_answered(p.id);
         let out = game.is_out(p) && !answered;
         let id = p.id;
+        let mine = me.is_none_or(|me| me == id);
         let state = state.clone();
         let status = match game.mode {
             Mode::Points => format!("🍻 {}", p.score),
@@ -471,10 +743,12 @@ pub fn NeverHaveIEver() -> Html {
                 class={classes!("px-3", "py-2", "rounded-xl", "text-sm", "font-semibold", "border-2", "transition", "flex", "items-center", "gap-2",
                     if answered { "bg-white text-pink-600 border-white" }
                     else if out { "border-white/20 text-white/40 line-through" }
-                    else { "border-white/40 text-white hover:border-white" })}
+                    else if mine { "border-white/40 text-white hover:border-white" }
+                    else { "border-white/20 text-white/70" },
+                    (mine && me.is_some()).then_some("ring-2 ring-lime-400"))}
                 aria-pressed={answered.to_string()}
-                disabled={out}
-                onclick={Callback::from(move |_| state.dispatch(Action::ToggleAnswer(id)))}
+                disabled={out || !mine}
+                onclick={Callback::from(move |_| act(&state, Action::ToggleAnswer(id)))}
             >
                 <span>{&p.name}</span>
                 <span class="tabular-nums opacity-80">{status}</span>
@@ -500,14 +774,31 @@ pub fn NeverHaveIEver() -> Html {
                    "If you have done it, take a sip or put a finger down.")}
             </p>
 
-            <div class="flex flex-wrap justify-center gap-2 mb-8 max-w-2xl">{ for category_chips }{ for custom_chip }</div>
+            if let Some(e) = &state.error {
+                <div class="w-full max-w-2xl mb-4 flex items-center gap-3 rounded-2xl bg-red-600/90 px-4 py-3" role="alert">
+                    <span class="flex-1">{e.message(lang)}</span>
+                    <button type="button" class="w-7 h-7 rounded-full hover:bg-white/20" aria-label={t("Schließen", "Close")}
+                        onclick={let state = state.clone(); Callback::from(move |_| state.dispatch(Action::Error(None)))}>{"×"}</button>
+                </div>
+            }
+
+            if let Some(o) = &state.online {
+                <RoomBar state={state.clone()} room={o.room.clone()} me={o.session.id} />
+            }
+
+            if is_host {
+                <div class="flex flex-wrap justify-center gap-2 mb-8 max-w-2xl">{ for category_chips }{ for custom_chip }</div>
+            } else {
+                <p class="text-white/60 text-sm mb-6">{t("Der Host wählt die Kategorien.", "The host picks the categories.")}</p>
+            }
 
             <div class="w-full max-w-2xl touch-pan-y" ontouchstart={on_touch_start} ontouchend={on_touch_end}>{ card }</div>
 
             if show_answers {
                 <div class="w-full max-w-2xl mt-4">
                     <p class="text-sm text-white/60 mb-2">
-                        {t("Wer hat schon? Antippen:", "Who has? Tap:")}
+                        { if is_online { t("Hast du schon? Tipp auf deinen Namen:", "Have you? Tap your name:") }
+                          else { t("Wer hat schon? Antippen:", "Who has? Tap:") } }
                         <span class="ml-2 tabular-nums text-white/80">{format!("{}/{}", game.answered_count(), game.players.len())}</span>
                     </p>
                     <div class="flex flex-wrap gap-2">{ for answer_buttons }</div>
@@ -528,8 +819,11 @@ pub fn NeverHaveIEver() -> Html {
                 </button>
             </div>
 
-            <PlayerSetup state={state.clone()} on_new_round={on_new_round} />
-            <CustomQuestions state={state.clone()} />
+            if !is_online {
+                <OnlineLobby state={state.clone()} />
+                <PlayerSetup state={state.clone()} on_new_round={on_new_round} />
+                <CustomQuestions state={state.clone()} />
+            }
 
             <p class="text-white/40 text-xs mt-6 text-center">
                 {t("Tipp: Leertaste oder Pfeiltasten zum Blättern. Auf dem Handy: wischen.", "Tip: use Space or the arrow keys. On a phone: swipe.")}
@@ -548,7 +842,7 @@ struct PlayerSetupProps {
 #[function_component]
 fn PlayerSetup(props: &PlayerSetupProps) -> Html {
     let state = &props.state;
-    let game = &state.0;
+    let game = &state.local;
     let lang = game.lang;
     let t = move |de: &'static str, en: &'static str| if lang == Lang::De { de } else { en };
     let input = use_node_ref();
@@ -652,7 +946,7 @@ struct CustomQuestionsProps {
 #[function_component]
 fn CustomQuestions(props: &CustomQuestionsProps) -> Html {
     let state = &props.state;
-    let game = &state.0;
+    let game = &state.local;
     let lang = game.lang;
     let t = move |de: &'static str, en: &'static str| if lang == Lang::De { de } else { en };
     let input = use_node_ref();
@@ -711,5 +1005,224 @@ fn CustomQuestions(props: &CustomQuestionsProps) -> Html {
                 </p>
             </div>
         </details>
+    }
+}
+
+#[derive(Properties, PartialEq)]
+struct OnlineLobbyProps {
+    state: UseReducerHandle<State>,
+}
+
+/// Create a room or join one with its code; every player uses their own phone.
+#[function_component]
+fn OnlineLobby(props: &OnlineLobbyProps) -> Html {
+    let state = &props.state;
+    let lang = state.local.lang;
+    let t = move |de: &'static str, en: &'static str| if lang == Lang::De { de } else { en };
+    let name_ref = use_node_ref();
+    let code_ref = use_node_ref();
+    let busy = use_state(|| false);
+    let invite = use_memo((), |_| url_room());
+
+    // Read both fields, remember the name and run the request.
+    let start = |join: bool| {
+        let state = state.clone();
+        let (name_ref, code_ref, busy) = (name_ref.clone(), code_ref.clone(), busy.clone());
+        move || {
+            if *busy {
+                return;
+            }
+            let value = |r: &NodeRef| {
+                r.cast::<HtmlInputElement>()
+                    .map(|i| i.value().trim().to_owned())
+                    .unwrap_or_default()
+            };
+            let (name, code) = (value(&name_ref), value(&code_ref).to_uppercase());
+            if name.is_empty() {
+                state.dispatch(Action::Error(Some(ApiError("bad_name".into()))));
+                return;
+            }
+            save(ONLINE_NAME_KEY, &name);
+            busy.set(true);
+            let dispatcher = state.dispatcher();
+            let mode = state.local.mode;
+            let (deck, custom) = state.local.deal_codes(rand);
+            let busy = busy.clone();
+            wasm_bindgen_futures::spawn_local(async move {
+                let result = if join {
+                    online::join(code, name).await
+                } else {
+                    online::create(name, mode, deck, custom).await
+                };
+                match result {
+                    Ok((session, room)) => dispatcher.dispatch(Action::Joined(session, room)),
+                    Err(e) => dispatcher.dispatch(Action::Error(Some(e))),
+                }
+                busy.set(false);
+            });
+        }
+    };
+    let on_join = {
+        let join = start(true);
+        Callback::from(move |e: SubmitEvent| {
+            e.prevent_default();
+            join();
+        })
+    };
+    let on_create = {
+        let create = start(false);
+        Callback::from(move |_: MouseEvent| create())
+    };
+
+    let input_class = "min-w-0 rounded-full bg-white/10 border-2 border-white/20 focus:border-lime-400 outline-none px-4 py-2 placeholder:text-white/40";
+    html! {
+        <details class="w-full max-w-2xl mt-8 rounded-2xl bg-white/5 border border-white/10" open={invite.is_some()}>
+            <summary class="cursor-pointer select-none px-5 py-4 font-semibold">
+                { format!("🌐 {}", t("Online spielen", "Play online")) }
+                <span class="font-normal text-white/60">{ t(" – jeder auf seinem eigenen Handy", " – everyone on their own phone") }</span>
+            </summary>
+            <form class="px-5 pb-5 space-y-3" onsubmit={on_join}>
+                <input ref={name_ref} type="text" maxlength={MAX_NAME_LEN.to_string()} autocomplete="nickname"
+                    value={load(ONLINE_NAME_KEY).unwrap_or_default()}
+                    placeholder={t("Dein Name", "Your name")} aria-label={t("Dein Name", "Your name")}
+                    class={classes!(input_class, "w-full")} />
+                <div class="flex flex-wrap gap-2">
+                    <input ref={code_ref} type="text" maxlength="4" autocapitalize="characters" autocomplete="off"
+                        value={(*invite).clone().unwrap_or_default()}
+                        placeholder={t("Raum-Code", "Room code")} aria-label={t("Raum-Code", "Room code")}
+                        class={classes!(input_class, "flex-1", "uppercase", "tracking-widest", "font-bold")} />
+                    <button type="submit" disabled={*busy}
+                        class="px-4 py-2 rounded-full font-bold bg-lime-500 hover:bg-lime-600 disabled:opacity-30">
+                        {t("Beitreten", "Join")}
+                    </button>
+                </div>
+                <div class="flex items-center gap-3 text-sm text-white/60">
+                    <span class="h-px flex-1 bg-white/20"></span>{t("oder", "or")}<span class="h-px flex-1 bg-white/20"></span>
+                </div>
+                <button type="button" onclick={on_create} disabled={*busy}
+                    class="w-full px-4 py-2 rounded-full font-bold border-2 border-white/40 hover:border-white disabled:opacity-30">
+                    {t("Neuen Raum erstellen", "Create a new room")}
+                </button>
+                <p class="text-xs text-white/50">
+                    {t("Der Raum übernimmt deine Kategorien, eigenen Fragen und den Modus. Räume verschwinden nach 24 Stunden.",
+                       "The room uses your categories, own questions and mode. Rooms disappear after 24 hours.")}
+                </p>
+            </form>
+        </details>
+    }
+}
+
+#[derive(Properties, PartialEq)]
+struct RoomBarProps {
+    state: UseReducerHandle<State>,
+    room: Room,
+    me: u32,
+}
+
+/// Room code, invite link, players and (for the host) the mode.
+#[function_component]
+fn RoomBar(props: &RoomBarProps) -> Html {
+    let state = &props.state;
+    let room = &props.room;
+    let lang = state.local.lang;
+    let t = move |de: &'static str, en: &'static str| if lang == Lang::De { de } else { en };
+    let host = room.is_host(props.me);
+    let copied = use_state(|| false);
+
+    let on_share = {
+        let (code, copied) = (room.code.clone(), copied.clone());
+        Callback::from(move |_: MouseEvent| {
+            let Some(navigator) = web_sys::window().map(|w| w.navigator()) else {
+                return;
+            };
+            let link = invite_link(&code);
+            // Phones get the system share sheet, desktops a copied link.
+            let touch = navigator.max_touch_points() > 0;
+            if touch {
+                let data = js_sys::Object::new();
+                let _ = js_sys::Reflect::set(&data, &"title".into(), &"Never have I ever".into());
+                let _ = js_sys::Reflect::set(&data, &"url".into(), &link.clone().into());
+                if call_method(&navigator, "share", Some(&data)).is_some() {
+                    return;
+                }
+            }
+            if let Ok(clipboard) = js_sys::Reflect::get(&navigator, &"clipboard".into()) {
+                if call_method(&clipboard, "writeText", Some(&link.into())).is_some() {
+                    copied.set(true);
+                }
+            }
+        })
+    };
+    let on_leave = {
+        let state = state.clone();
+        let session = state.online.as_ref().map(|o| o.session.clone());
+        Callback::from(move |_: MouseEvent| {
+            if let Some(session) = session.clone() {
+                // Leave right away; the server is told in the background.
+                wasm_bindgen_futures::spawn_local(async move {
+                    let _ = online::send(&session, "leave", json!({})).await;
+                });
+            }
+            state.dispatch(Action::Left(None));
+        })
+    };
+
+    let game = state.game();
+    let mode_button = |mode: Mode, label: String| {
+        let state = state.clone();
+        let active = game.mode == mode;
+        html! {
+            <button type="button"
+                class={classes!("px-3", "py-1", "rounded-full", "text-xs", "font-semibold", "transition",
+                    if active { "bg-white text-pink-600" } else { "text-white/80 hover:text-white" })}
+                aria-pressed={active.to_string()}
+                onclick={Callback::from(move |_| act(&state, Action::SetMode(mode)))}
+            >{label}</button>
+        }
+    };
+
+    let players = room.players.iter().map(|p| {
+        let state = state.clone();
+        let id = p.id;
+        let removable = host && id != props.me;
+        html! {
+            <li class={classes!("flex", "items-center", "gap-1", "rounded-full", "pl-3", "py-1", "text-sm",
+                if id == props.me { "bg-lime-500/30" } else { "bg-white/10" },
+                if removable { "pr-1" } else { "pr-3" })}>
+                if p.host { <span title={t("Host", "Host")}>{"👑"}</span> }
+                <span>{&p.name}</span>
+                if removable {
+                    <button type="button"
+                        class="w-6 h-6 rounded-full hover:bg-white/20 text-white/70 hover:text-white"
+                        aria-label={format!("{} {}", t("Entfernen:", "Remove:"), p.name)}
+                        onclick={Callback::from(move |_| act(&state, Action::RemovePlayer(id)))}
+                    >{"×"}</button>
+                }
+            </li>
+        }
+    });
+
+    html! {
+        <section class="w-full max-w-2xl mb-6 rounded-2xl bg-white/10 border border-white/15 p-4 space-y-3" aria-label={t("Online-Raum", "Online room")}>
+            <div class="flex flex-wrap items-center gap-3">
+                <span class="text-sm text-white/70">{t("Raum", "Room")}</span>
+                <span class="text-2xl font-bold tracking-[0.3em]">{&room.code}</span>
+                <button type="button" onclick={on_share}
+                    class="px-3 py-1.5 rounded-full text-sm font-bold bg-lime-500 hover:bg-lime-600">
+                    { if *copied { t("✓ Link kopiert", "✓ Link copied") } else { t("🔗 Einladen", "🔗 Invite") } }
+                </button>
+                <button type="button" onclick={on_leave}
+                    class="ml-auto px-3 py-1.5 rounded-full text-sm border-2 border-white/30 hover:border-white">
+                    {t("Verlassen", "Leave")}
+                </button>
+            </div>
+            <ul class="flex flex-wrap gap-2">{ for players }</ul>
+            if host {
+                <div class="flex flex-wrap rounded-full bg-white/10 p-1 w-fit" role="group" aria-label={t("Modus", "Mode")}>
+                    { mode_button(Mode::Points, t("Punkte", "Points").to_string()) }
+                    { for FINGER_OPTIONS.iter().map(|&n| mode_button(Mode::Fingers(n), format!("🖐 {n}"))) }
+                </div>
+            }
+        </section>
     }
 }
