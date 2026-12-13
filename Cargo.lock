@@ -404,8 +404,11 @@ dependencies = [
 name = "landingpage"
 version = "0.2.0"
 dependencies = [
+ "gloo-events",
  "gloo-timers",
  "js-sys",
+ "wasm-bindgen",
+ "web-sys",
  "yew",
 ]
 

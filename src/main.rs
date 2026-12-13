@@ -1,4 +1,5 @@
 mod components;
+mod nhie;
 mod rng;
 
 use components::linking::*;
@@ -7,7 +8,7 @@ use components::pill::*;
 use yew::prelude::*;
 
 #[function_component]
-fn App() -> Html {
+fn Home() -> Html {
     html! {
     <>
     <ParticleLoader />
@@ -40,10 +41,26 @@ fn App() -> Html {
             <Pill text="AutoCAD" color="bg-yellow-500" hover_color="hover:bg-yellow-600"/>
             <Pill text="FreeCAD" color="bg-yellow-500" hover_color="hover:bg-yellow-600"/>
         </div>
+        <div class="text-center pt-2">
+            <a href="/never-have-i-ever/" class="text-sm text-slate-100/80 hover:text-white underline underline-offset-4">{"🍻 Never have I ever"}</a>
+        </div>
       </div>
     </div>
     </div>
     </>
+    }
+}
+
+/// Minimal path-based routing. The host serves a copy of `index.html` for every
+/// route (see the "Add route entry points" step in the workflow).
+#[function_component]
+fn App() -> Html {
+    let path = web_sys::window()
+        .and_then(|w| w.location().pathname().ok())
+        .unwrap_or_default();
+    match path.trim_matches('/') {
+        "never-have-i-ever" => html! { <nhie::NeverHaveIEver /> },
+        _ => html! { <Home /> },
     }
 }
 

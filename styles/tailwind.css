@@ -24,3 +24,35 @@ body {
     opacity: .4;
   }
 }
+
+.nhie-card {
+  display: block;
+  width: 100%;
+  min-height: 16rem;
+  padding: 2rem;
+  border-radius: 1.5rem;
+  color: white;
+  background-image: linear-gradient(to right, var(--color-orange-400), var(--color-red-500), var(--color-pink-500));
+  box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.5);
+  animation: card-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (min-width: 640px) {
+  .nhie-card {
+    padding: 3rem;
+    min-height: 20rem;
+  }
+}
+
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) rotate(-1deg) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nhie-card {
+    animation: none;
+  }
+}

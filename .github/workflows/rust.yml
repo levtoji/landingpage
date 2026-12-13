@@ -52,6 +52,15 @@ jobs:
       - name: Trunk build
         run: trunk build --release --locked
 
+      # Static hosting without rewrites: each client-side route gets its own
+      # copy of index.html (asset paths are absolute, so this just works).
+      - name: Add route entry points
+        run: |
+          for route in never-have-i-ever; do
+            mkdir -p "dist/$route"
+            cp dist/index.html "dist/$route/index.html"
+          done
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
