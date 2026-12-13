@@ -13,7 +13,7 @@ fn Home() -> Html {
     <>
     <ParticleLoader />
     <div class="grid place-items-center min-h-screen">
-    <div class="w-9/12 p-6 m-6 bg-white rounded-xl shadow-lg flex items-center bg-linear-to-r from-orange-400 via-red-500 to-pink-500">
+    <div class="w-9/12 p-6 m-6 rounded-xl shadow-lg flex items-center brand-gradient">
       <div class="space-y-4 drop-shadow-md">
         <div class="text-xl font-medium text-slate-100 text-center">{"Lev Perschin"}</div>
         <p class="text-slate-100">{"Welcome, I am a computer science student, currently working on my master thesis. For many years I worked in the university as a programmer, mostly using C# in the Unity Engine and Java for Android. Currently, I play around with Rust, which already is one of my favorites."}</p>
