@@ -12,9 +12,9 @@ impl SkillKind {
     fn classes(self) -> &'static str {
         // Full class names so Tailwind can find them when scanning the source.
         match self {
-            SkillKind::Language => "bg-lime-500 hover:bg-lime-600",
-            SkillKind::Web => "bg-red-500 hover:bg-red-600",
-            SkillKind::Design => "bg-yellow-500 hover:bg-yellow-600",
+            SkillKind::Language => "skill-language",
+            SkillKind::Web => "skill-web",
+            SkillKind::Design => "skill-design",
         }
     }
 }
@@ -28,7 +28,7 @@ pub struct SkillPillProps {
 #[function_component]
 pub fn SkillPill(props: &SkillPillProps) -> Html {
     html! {
-        <li class={classes!(props.kind.classes(), "text-white", "font-bold", "py-2", "px-3", "rounded-full", "transition-colors")}>
+        <li class={classes!("skill-pill", props.kind.classes())}>
             { props.children.clone() }
         </li>
     }

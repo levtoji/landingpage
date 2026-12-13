@@ -52,7 +52,7 @@ pub fn Home() -> Html {
                     <SocialLink label="GitHub" href="https://github.com/levtoji" icon={Icon::GitHub} />
                 </nav>
 
-                <ul class="flex flex-wrap gap-1 text-sm" aria-label="Fähigkeiten">
+                <ul class="flex flex-wrap gap-2 text-sm" aria-label="Fähigkeiten">
                     { for SKILLS.iter().map(|(name, kind)| html! {
                         <SkillPill kind={*kind}>{ *name }</SkillPill>
                     }) }

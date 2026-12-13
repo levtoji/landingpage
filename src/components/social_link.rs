@@ -17,7 +17,7 @@ pub fn SocialLink(props: &SocialLinkProps) -> Html {
             aria-label={&props.label}
             title={&props.label}
             rel="me noopener"
-            class="inline-flex items-center justify-center text-white bg-lime-500 hover:bg-lime-700 py-2 px-4 rounded transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            class="profile-button inline-flex items-center justify-center py-2 px-4 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
         >
             <IconSvg icon={props.icon} />
         </a>
