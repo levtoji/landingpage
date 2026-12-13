@@ -32,7 +32,7 @@ pub fn Home() -> Html {
     use_effect_with((), |_| {
         if let Some(doc) = web_sys::window().and_then(|w| w.document()) {
             if let Some(root) = doc.document_element() {
-                let _ = root.set_attribute("lang", "en");
+                let _ = root.set_attribute("lang", "de");
             }
             doc.set_title("Lev Perschin");
         }
@@ -42,17 +42,17 @@ pub fn Home() -> Html {
         <main class="grid place-items-center min-h-screen px-4 py-8 sm:p-6">
             <article class="w-full max-w-3xl p-6 sm:p-8 rounded-xl shadow-lg brand-gradient text-slate-100 space-y-4 drop-shadow-md">
                 <h1 class="text-xl font-medium text-center">{"Lev Perschin"}</h1>
-                <p>{"Hi, I'm Lev, a backend developer at LYNQTECH. LYNQTECH builds a cloud-based sales and billing platform for energy suppliers, and most of my day is spent with C# and .NET. I'm also an AWS Certified Developer – Associate."}</p>
-                <p>{"Before that, I did my master's in computer science at the Hamburg University of Technology and spent several years as a student research assistant at its Institute of Production Management and Technology (IPMT). There I built teaching software in virtual and augmented reality for Microsoft HoloLens, HTC VR headsets and tablets, as an alternative to traditional training for industrial workers. In 2017, our team won first place at the DigiRace hosted by Volkswagen Commercial Vehicles in Hanover with an AR application we built there."}</p>
-                <p>{"In my spare time I enjoy Rust – this site is written in it, using Yew and Tailwind CSS."}</p>
+                <p>{"Hi, ich bin Lev, Backend-Entwickler bei LYNQTECH. LYNQTECH baut eine cloudbasierte Vertriebs- und Abrechnungsplattform für Energieversorger, mein Alltag sind C# und .NET. Außerdem bin ich AWS Certified Developer – Associate."}</p>
+                <p>{"Davor habe ich meinen Master in Informatik an der Technischen Universität Hamburg gemacht und dort mehrere Jahre als wissenschaftliche Hilfskraft am Institut für Produktionsmanagement und -technik (IPMT) gearbeitet. Am IPMT habe ich Lernsoftware in Virtual und Augmented Reality für Microsoft HoloLens, HTC-VR-Brillen und Tablets entwickelt, als Alternative zu klassischen Schulungen in der Industrie. 2017 haben wir als Team beim DigiRace von VW Nutzfahrzeuge in Hannover mit einer AR-Software den 1. Platz gewonnen."}</p>
+                <p>{"In meiner Freizeit programmiere ich am liebsten in Rust – auch diese Seite ist damit gebaut, mit Yew und Tailwind CSS."}</p>
 
-                <nav class="flex justify-center gap-2" aria-label="Profiles">
+                <nav class="flex justify-center gap-2" aria-label="Profile">
                     <SocialLink label="LinkedIn" href="https://www.linkedin.com/in/lev-perschin-96082629a" icon={Icon::LinkedIn} />
                     <SocialLink label="Xing" href="https://www.xing.com/profile/Lev_Perschin" icon={Icon::Xing} />
                     <SocialLink label="GitHub" href="https://github.com/levtoji" icon={Icon::GitHub} />
                 </nav>
 
-                <ul class="flex flex-wrap gap-1 text-sm" aria-label="Skills">
+                <ul class="flex flex-wrap gap-1 text-sm" aria-label="Fähigkeiten">
                     { for SKILLS.iter().map(|(name, kind)| html! {
                         <SkillPill kind={*kind}>{ *name }</SkillPill>
                     }) }
@@ -60,7 +60,7 @@ pub fn Home() -> Html {
 
                 <p class="text-center pt-2">
                     <Link<Route> to={Route::NeverHaveIEver} classes="text-sm text-slate-100/80 hover:text-white underline underline-offset-4">
-                        {"🍻 Never have I ever"}
+                        {"🍻 Ich hab noch nie …"}
                     </Link<Route>>
                 </p>
             </article>
