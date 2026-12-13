@@ -6,10 +6,11 @@ mod state;
 use crate::rng;
 use crate::route::Route;
 use gloo_events::{EventListener, EventListenerOptions};
-use questions::{Category, Lang, QUESTIONS};
-use state::{Game, MAX_NAME_LEN, MAX_PLAYERS, Mode, new_deck};
+use questions::{Category, Lang};
+use state::{Game, MAX_CUSTOM, MAX_CUSTOM_LEN, MAX_NAME_LEN, MAX_PLAYERS, Mode};
+use std::cell::RefCell;
 use std::rc::Rc;
-use wasm_bindgen::JsCast;
+use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use web_sys::HtmlInputElement;
 use yew::prelude::*;
 use yew_router::prelude::*;
@@ -17,6 +18,9 @@ use yew_router::prelude::*;
 const LANG_KEY: &str = "nhie-lang";
 const PLAYERS_KEY: &str = "nhie-players";
 const MODE_KEY: &str = "nhie-mode";
+const CUSTOM_KEY: &str = "nhie-custom";
+/// Minimum horizontal finger travel (px) that counts as a swipe.
+const SWIPE_PX: i32 = 60;
 const FINGER_OPTIONS: [u32; 3] = [3, 5, 10];
 
 fn storage() -> Option<web_sys::Storage> {
@@ -55,8 +59,14 @@ fn mode_from_str(s: &str) -> Mode {
         .map_or(Mode::Points, Mode::Fingers)
 }
 
-fn shuffled(categories: &std::collections::HashSet<Category>) -> Vec<usize> {
-    new_deck(categories, |n| rng::range(0, n))
+fn rand(n: u32) -> u32 {
+    rng::range(0, n)
+}
+
+fn lines(key: &str) -> Vec<String> {
+    load(key)
+        .map(|s| s.lines().map(str::to_owned).collect())
+        .unwrap_or_default()
 }
 
 /// Wrapper so the game can be driven by `use_reducer`.
@@ -65,12 +75,14 @@ struct State(Game);
 
 impl State {
     fn init() -> Self {
-        let names = load(PLAYERS_KEY)
-            .map(|s| s.lines().map(str::to_owned).collect())
-            .unwrap_or_default();
         let mode = load(MODE_KEY).map_or(Mode::Points, |s| mode_from_str(&s));
-        let deck = shuffled(&state::default_categories());
-        Self(Game::new(initial_lang(), names, mode, deck))
+        Self(Game::new(
+            initial_lang(),
+            lines(PLAYERS_KEY),
+            mode,
+            lines(CUSTOM_KEY),
+            rand,
+        ))
     }
 }
 
@@ -79,6 +91,9 @@ enum Action {
     Prev,
     Reshuffle,
     ToggleCategory(Category),
+    ToggleCustom,
+    AddCustom(String),
+    RemoveCustom(usize),
     SetLang(Lang),
     AddPlayer(String),
     RemovePlayer(u32),
@@ -95,13 +110,21 @@ impl Reducible for State {
         match action {
             Action::Next => g.next(),
             Action::Prev => g.prev(),
-            Action::Reshuffle => g.set_deck(shuffled(&g.categories)),
+            Action::Reshuffle => g.shuffle(rand),
             Action::ToggleCategory(c) => {
                 if !g.categories.remove(&c) {
                     g.categories.insert(c);
                 }
-                g.set_deck(shuffled(&g.categories));
+                g.shuffle(rand);
             }
+            Action::ToggleCustom => {
+                g.custom_enabled = !g.custom_enabled;
+                g.shuffle(rand);
+            }
+            Action::AddCustom(text) => {
+                g.add_custom(&text);
+            }
+            Action::RemoveCustom(i) => g.remove_custom(i),
             Action::SetLang(l) => {
                 save(LANG_KEY, if l == Lang::De { "de" } else { "en" });
                 g.lang = l;
@@ -114,7 +137,7 @@ impl Reducible for State {
             Action::SetMode(m) => g.set_mode(m),
             Action::NewRound => {
                 g.reset_scores();
-                g.set_deck(shuffled(&g.categories));
+                g.shuffle(rand);
             }
         }
         Rc::new(State(g))
@@ -159,6 +182,141 @@ fn use_keyboard_controls(dispatcher: UseReducerDispatcher<State>) {
     });
 }
 
+/// Calls `obj[name](arg)` if that method exists; for browser APIs that
+/// `web-sys` only exposes behind unstable flags.
+fn call_method(obj: &JsValue, name: &str, arg: Option<&JsValue>) -> Option<JsValue> {
+    let f: js_sys::Function = js_sys::Reflect::get(obj, &name.into())
+        .ok()?
+        .dyn_into()
+        .ok()?;
+    match arg {
+        Some(arg) => f.call1(obj, arg),
+        None => f.call0(obj),
+    }
+    .ok()
+}
+
+/// Keeps the screen on while the game is open (the phone usually lies on the
+/// table). Browsers drop the lock when the tab is hidden, so it is re-requested
+/// when the page becomes visible again. Silently does nothing if unsupported.
+#[hook]
+fn use_wake_lock() {
+    use_effect_with((), |_| {
+        let sentinel: Rc<RefCell<Option<JsValue>>> = Rc::default();
+        let request = {
+            let sentinel = sentinel.clone();
+            move || {
+                let Some(window) = web_sys::window() else {
+                    return;
+                };
+                if window.document().is_some_and(|d| d.hidden()) {
+                    return;
+                }
+                let Ok(wake_lock) = js_sys::Reflect::get(&window.navigator(), &"wakeLock".into())
+                else {
+                    return;
+                };
+                if wake_lock.is_undefined() {
+                    return;
+                }
+                let Some(promise) = call_method(&wake_lock, "request", Some(&"screen".into()))
+                else {
+                    return;
+                };
+                let sentinel = sentinel.clone();
+                let on_ok = Closure::once_into_js(move |s: JsValue| {
+                    *sentinel.borrow_mut() = Some(s);
+                });
+                let on_err = Closure::once_into_js(|_: JsValue| {});
+                let then = js_sys::Reflect::get(&promise, &"then".into())
+                    .ok()
+                    .and_then(|f| f.dyn_into::<js_sys::Function>().ok());
+                if let Some(then) = then {
+                    let _ = then.call2(&promise, &on_ok, &on_err);
+                }
+            }
+        };
+        request();
+        let listener = web_sys::window()
+            .and_then(|w| w.document())
+            .map(|doc| EventListener::new(&doc, "visibilitychange", move |_| request()));
+        move || {
+            drop(listener);
+            if let Some(s) = sentinel.borrow_mut().take() {
+                call_method(&s, "release", None);
+            }
+        }
+    });
+}
+
+/// Touch handlers for the card: swipe left = next, swipe right = previous.
+#[hook]
+fn use_swipe(state: UseReducerHandle<State>) -> (Callback<TouchEvent>, Callback<TouchEvent>) {
+    let start = use_mut_ref(|| None::<(i32, i32)>);
+    let point = |e: &TouchEvent| {
+        e.changed_touches()
+            .get(0)
+            .map(|t| (t.client_x(), t.client_y()))
+    };
+    let on_start = {
+        let start = start.clone();
+        Callback::from(move |e: TouchEvent| *start.borrow_mut() = point(&e))
+    };
+    let on_end = Callback::from(move |e: TouchEvent| {
+        let (Some((x0, y0)), Some((x1, y1))) = (start.borrow_mut().take(), point(&e)) else {
+            return;
+        };
+        let (dx, dy) = (x1 - x0, y1 - y0);
+        if dx.abs() >= SWIPE_PX && dx.abs() > dy.abs() * 2 {
+            e.prevent_default(); // no click on the card afterwards
+            state.dispatch(if dx < 0 { Action::Next } else { Action::Prev });
+        }
+    });
+    (on_start, on_end)
+}
+
+/// Places with medals; in points mode the extremes get a title.
+fn ranking_list(game: &Game) -> Html {
+    let lang = game.lang;
+    let t = move |de: &'static str, en: &'static str| if lang == Lang::De { de } else { en };
+    let ranking = game.ranking();
+    let last_place = ranking.last().map_or(0, |(place, _)| *place);
+    let rows = ranking.iter().map(|(place, p)| {
+        let medal = match place {
+            1 => "🥇",
+            2 => "🥈",
+            3 => "🥉",
+            _ => "",
+        };
+        let value = match game.mode {
+            Mode::Points => format!("🍻 {}", p.score),
+            Mode::Fingers(lives) => format!("🖐 {}", lives.saturating_sub(p.score)),
+        };
+        let title = match game.mode {
+            Mode::Points if *place == 1 && p.score > 0 => {
+                t("👑 Hat am meisten erlebt", "👑 Has done it all")
+            }
+            Mode::Points if *place == last_place && last_place > 1 => {
+                t("😇 Unschuldsengel", "😇 Innocent angel")
+            }
+            _ => "",
+        };
+        html! {
+            <li class="flex items-center gap-3 bg-white/15 rounded-xl px-4 py-2 text-left">
+                <span class="w-8 text-center font-bold tabular-nums">
+                    { if medal.is_empty() { format!("{place}.") } else { medal.to_owned() } }
+                </span>
+                <span class="flex-1 min-w-0">
+                    <span class="font-semibold">{&p.name}</span>
+                    if !title.is_empty() { <span class="block text-xs text-white/80">{title}</span> }
+                </span>
+                <span class="tabular-nums">{value}</span>
+            </li>
+        }
+    });
+    html! { <ol class="space-y-2 max-w-sm mx-auto">{ for rows }</ol> }
+}
+
 #[function_component]
 pub fn NeverHaveIEver() -> Html {
     let state = use_reducer(State::init);
@@ -167,6 +325,8 @@ pub fn NeverHaveIEver() -> Html {
     let t = move |de: &'static str, en: &'static str| if lang == Lang::De { de } else { en };
 
     use_keyboard_controls(state.dispatcher());
+    use_wake_lock();
+    let (on_touch_start, on_touch_end) = use_swipe(state.clone());
 
     use_effect_with(lang, |lang| {
         if let Some(doc) = web_sys::window().and_then(|w| w.document()) {
@@ -186,6 +346,9 @@ pub fn NeverHaveIEver() -> Html {
         use_effect_with((names, game.mode), |(names, mode)| {
             save(PLAYERS_KEY, &names.join("\n"));
             save(MODE_KEY, &mode_to_str(*mode));
+        });
+        use_effect_with(game.custom().to_vec(), |custom| {
+            save(CUSTOM_KEY, &custom.join("\n"));
         });
     }
 
@@ -224,16 +387,30 @@ pub fn NeverHaveIEver() -> Html {
             >{format!("{} {}", c.emoji(), c.label(lang))}</button>
         }
     });
+    let custom_chip = (!game.custom().is_empty()).then(|| {
+        let active = game.custom_enabled;
+        let state = state.clone();
+        html! {
+            <button
+                class={classes!("px-3", "py-1.5", "rounded-full", "text-sm", "font-bold", "transition", "border-2",
+                    if active { "bg-lime-500 border-lime-500 text-white hover:bg-lime-600" }
+                    else { "border-white/40 text-white/70 hover:border-white hover:text-white" })}
+                aria-pressed={active.to_string()}
+                onclick={Callback::from(move |_| state.dispatch(Action::ToggleCustom))}
+            >{format!("✍️ {} ({})", t("Eigene", "Your own"), game.custom().len())}</button>
+        }
+    });
 
     let total = game.deck.len();
     let card = if let Some(winner) = game.winner() {
         html! {
             <div class="nhie-card brand-gradient text-center space-y-6" key="winner">
-                <p class="text-6xl">{"🏆"}</p>
+                <p class="text-6xl motion-safe:animate-bounce">{"🏆"}</p>
                 <p class="text-3xl font-bold">
                     { match lang { Lang::De => format!("{} gewinnt!", winner.name), Lang::En => format!("{} wins!", winner.name) } }
                 </p>
                 <p class="text-white/90">{t("Alle anderen haben keine Finger mehr.", "Everyone else is out of fingers.")}</p>
+                { ranking_list(game) }
                 <button onclick={on_new_round.clone()}
                     class="bg-lime-500 hover:bg-lime-600 text-white font-bold py-3 px-6 rounded-full shadow">
                     {t("Neue Runde", "New round")}
@@ -251,27 +428,31 @@ pub fn NeverHaveIEver() -> Html {
             <div class="nhie-card brand-gradient text-center space-y-6" key="done">
                 <p class="text-5xl">{"🏁"}</p>
                 <p class="text-2xl font-semibold">{t("Alle Karten gespielt!", "That's all the cards!")}</p>
+                if !game.players.is_empty() { { ranking_list(game) } }
                 <button onclick={on_reshuffle}
                     class="bg-lime-500 hover:bg-lime-600 text-white font-bold py-3 px-6 rounded-full shadow">
                     {t("Neu mischen", "Shuffle again")}
                 </button>
             </div>
         }
-    } else {
-        let q = &QUESTIONS[game.deck[game.pos]];
+    } else if let Some(card) = game.current() {
+        let (category, text) = game.card_text(card, lang);
+        let label = match category {
+            Some(c) => format!("{} {}", c.emoji(), c.label(lang)),
+            None => format!("✍️ {}", t("Eigene Frage", "Your own")),
+        };
         html! {
             <button key={game.pos} onclick={on_next.clone()}
-                class="nhie-card brand-gradient text-left cursor-pointer focus-visible:outline-4 focus-visible:outline-lime-400"
-                aria-label={t("Nächste Karte", "Next card")}>
-                <span class="block text-sm uppercase tracking-widest text-white/80 mb-4">
-                    {format!("{} {}", q.category.emoji(), q.category.label(lang))}
-                </span>
+                class="nhie-card brand-gradient text-left cursor-pointer focus-visible:outline-4 focus-visible:outline-lime-400">
+                <span class="block text-sm uppercase tracking-widest text-white/80 mb-4">{label}</span>
                 <span class="block text-xl sm:text-2xl font-medium text-white/90 mb-2">
                     {t("Ich hab noch nie …", "Never have I ever …")}
                 </span>
-                <span class="block text-2xl sm:text-4xl font-bold leading-snug">{q.text(lang)}</span>
+                <span class="block text-2xl sm:text-4xl font-bold leading-snug break-words">{text.to_owned()}</span>
             </button>
         }
+    } else {
+        Html::default()
     };
 
     // "I have" buttons for each player on the current card.
@@ -319,13 +500,16 @@ pub fn NeverHaveIEver() -> Html {
                    "If you have done it, take a sip or put a finger down.")}
             </p>
 
-            <div class="flex flex-wrap justify-center gap-2 mb-8 max-w-2xl">{ for category_chips }</div>
+            <div class="flex flex-wrap justify-center gap-2 mb-8 max-w-2xl">{ for category_chips }{ for custom_chip }</div>
 
-            <div class="w-full max-w-2xl">{ card }</div>
+            <div class="w-full max-w-2xl touch-pan-y" ontouchstart={on_touch_start} ontouchend={on_touch_end}>{ card }</div>
 
             if show_answers {
                 <div class="w-full max-w-2xl mt-4">
-                    <p class="text-sm text-white/60 mb-2">{t("Wer hat schon? Antippen:", "Who has? Tap:")}</p>
+                    <p class="text-sm text-white/60 mb-2">
+                        {t("Wer hat schon? Antippen:", "Who has? Tap:")}
+                        <span class="ml-2 tabular-nums text-white/80">{format!("{}/{}", game.answered_count(), game.players.len())}</span>
+                    </p>
                     <div class="flex flex-wrap gap-2">{ for answer_buttons }</div>
                 </div>
             }
@@ -345,9 +529,10 @@ pub fn NeverHaveIEver() -> Html {
             </div>
 
             <PlayerSetup state={state.clone()} on_new_round={on_new_round} />
+            <CustomQuestions state={state.clone()} />
 
-            <p class="hidden sm:block text-white/40 text-xs mt-6">
-                {t("Tipp: Leertaste oder Pfeiltasten zum Blättern.", "Tip: use Space or the arrow keys.")}
+            <p class="text-white/40 text-xs mt-6 text-center">
+                {t("Tipp: Leertaste oder Pfeiltasten zum Blättern. Auf dem Handy: wischen.", "Tip: use Space or the arrow keys. On a phone: swipe.")}
             </p>
         </main>
     }
@@ -453,6 +638,77 @@ fn PlayerSetup(props: &PlayerSetupProps) -> Html {
                         {t("Punkte zurücksetzen & neu mischen", "Reset scores & reshuffle")}
                     </button>
                 }
+            </div>
+        </details>
+    }
+}
+
+#[derive(Properties, PartialEq)]
+struct CustomQuestionsProps {
+    state: UseReducerHandle<State>,
+}
+
+/// The players' own questions, saved in the browser.
+#[function_component]
+fn CustomQuestions(props: &CustomQuestionsProps) -> Html {
+    let state = &props.state;
+    let game = &state.0;
+    let lang = game.lang;
+    let t = move |de: &'static str, en: &'static str| if lang == Lang::De { de } else { en };
+    let input = use_node_ref();
+    let full = game.custom().len() >= MAX_CUSTOM;
+
+    let on_add = {
+        let state = state.clone();
+        let input = input.clone();
+        Callback::from(move |e: SubmitEvent| {
+            e.prevent_default();
+            if let Some(field) = input.cast::<HtmlInputElement>() {
+                state.dispatch(Action::AddCustom(field.value()));
+                field.set_value("");
+            }
+        })
+    };
+
+    let items = game.custom().iter().enumerate().map(|(i, text)| {
+        let state = state.clone();
+        html! {
+            <li class="flex items-start gap-2 bg-white/10 rounded-xl pl-4 pr-1 py-1 text-sm">
+                <span class="flex-1 min-w-0 py-1 break-words">{text}</span>
+                <button type="button"
+                    class="shrink-0 w-7 h-7 rounded-full hover:bg-white/20 text-white/70 hover:text-white"
+                    aria-label={format!("{} {}", t("Löschen:", "Delete:"), text)}
+                    onclick={Callback::from(move |_| state.dispatch(Action::RemoveCustom(i)))}
+                >{"×"}</button>
+            </li>
+        }
+    });
+
+    html! {
+        <details class="w-full max-w-2xl mt-4 rounded-2xl bg-white/5 border border-white/10">
+            <summary class="cursor-pointer select-none px-5 py-4 font-semibold">
+                { format!("✍️ {} ({})", t("Eigene Fragen", "Your own questions"), game.custom().len()) }
+                <span class="font-normal text-white/60">{ t(" – kommt als nächste Karte", " – comes up next") }</span>
+            </summary>
+            <div class="px-5 pb-5 space-y-4">
+                <form class="space-y-2" onsubmit={on_add}>
+                    <label class="block text-sm text-white/70" for="nhie-custom">{t("Ich hab noch nie …", "Never have I ever …")}</label>
+                    <div class="flex gap-2">
+                        <input id="nhie-custom" ref={input} type="text" maxlength={(MAX_CUSTOM_LEN + 20).to_string()} disabled={full}
+                            placeholder={t("… im Regen getanzt.", "… danced in the rain.")}
+                            class="flex-1 min-w-0 rounded-full bg-white/10 border-2 border-white/20 focus:border-lime-400 outline-none px-4 py-2 placeholder:text-white/40" />
+                        <button type="submit" disabled={full}
+                            class="px-4 py-2 rounded-full font-bold bg-lime-500 hover:bg-lime-600 disabled:opacity-30">
+                            {t("Hinzufügen", "Add")}
+                        </button>
+                    </div>
+                </form>
+                if !game.custom().is_empty() {
+                    <ul class="space-y-2">{ for items }</ul>
+                }
+                <p class="text-xs text-white/50">
+                    {t("Eigene Fragen bleiben nur in diesem Browser gespeichert.", "Your questions are only stored in this browser.")}
+                </p>
             </div>
         </details>
     }
