@@ -8,10 +8,11 @@ pub struct Position {
     pub y: u32,
 }
 
+/// Cell of a 50×50 grid (in percent, step 2) covering the whole layer.
 fn get_random_position() -> Position {
     Position {
-        x: (rng::range(0, 100) / 2) * 2,
-        y: (rng::range(0, 98) / 2) * 2,
+        x: rng::range(0, 50) * 2,
+        y: rng::range(0, 50) * 2,
     }
 }
 
@@ -36,7 +37,7 @@ pub fn ParticleLoader() -> Html {
         })
         .collect::<Html>();
     html! {
-        <div class="fixed inset-0 -z-10 overflow-hidden pointer-events-none select-none" aria-hidden="true">
+        <div class="fixed top-0 left-0 w-full h-lvh -z-10 overflow-hidden pointer-events-none select-none" aria-hidden="true">
             { particles }
         </div>
     }
