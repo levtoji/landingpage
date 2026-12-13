@@ -15,10 +15,12 @@ fn get_random_position() -> Position {
     }
 }
 
+/// Decorative background of blinking ones and zeros. Rendered into a fixed,
+/// viewport-sized layer so it covers the whole screen regardless of page height.
 #[function_component]
 pub fn ParticleLoader() -> Html {
     let mut used_positions: Vec<Position> = vec![];
-    (1..=1000)
+    let particles = (1..=1000)
         .map(|_| {
             let mut position = get_random_position();
             while used_positions.contains(&position) {
@@ -32,5 +34,10 @@ pub fn ParticleLoader() -> Html {
             };
             html!(<Particle ..props />)
         })
-        .collect::<Html>()
+        .collect::<Html>();
+    html! {
+        <div class="fixed inset-0 -z-10 overflow-hidden pointer-events-none select-none" aria-hidden="true">
+            { particles }
+        </div>
+    }
 }

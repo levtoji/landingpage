@@ -12,7 +12,7 @@ fn Home() -> Html {
     html! {
     <>
     <ParticleLoader />
-    <div class="grid place-items-center h-screen">
+    <div class="grid place-items-center min-h-screen">
     <div class="w-9/12 p-6 m-6 bg-white rounded-xl shadow-lg flex items-center bg-linear-to-r from-orange-400 via-red-500 to-pink-500">
       <div class="space-y-4 drop-shadow-md">
         <div class="text-xl font-medium text-slate-100 text-center">{"Lev Perschin"}</div>

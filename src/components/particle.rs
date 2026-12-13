@@ -21,7 +21,7 @@ pub fn Particle(props: &ParticleProps) -> Html {
     });
     html! {
         <>
-        <div class="absolute -z-50 text-lime-500" style={format!{"left: {}%; top: {}%;", props.position_x, props.position_y}}>
+        <div class="absolute text-lime-500" style={format!{"left: {}%; top: {}%;", props.position_x, props.position_y}}>
             <p class="particle font-mono">{ if *one_cloned { "1" } else { "0" } }</p>
         </div>
         </>
