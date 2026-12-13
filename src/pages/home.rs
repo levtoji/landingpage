@@ -6,11 +6,15 @@ use yew_router::prelude::*;
 const SKILLS: &[(&str, SkillKind)] = &[
     ("C# / .NET", SkillKind::Language),
     ("Rust", SkillKind::Language),
+    ("Go", SkillKind::Language),
     ("Python", SkillKind::Language),
     ("Java (Android)", SkillKind::Language),
     ("C/C++", SkillKind::Language),
     ("PHP", SkillKind::Language),
+    ("JavaScript", SkillKind::Language),
     ("AWS", SkillKind::Web),
+    ("Docker", SkillKind::Web),
+    ("Kubernetes", SkillKind::Web),
     ("HTML", SkillKind::Web),
     ("CSS (Tailwind)", SkillKind::Web),
     ("XML/YAML", SkillKind::Web),
@@ -39,7 +43,7 @@ pub fn Home() -> Html {
             <article class="w-full max-w-3xl p-6 sm:p-8 rounded-xl shadow-lg brand-gradient text-slate-100 space-y-4 drop-shadow-md">
                 <h1 class="text-xl font-medium text-center">{"Lev Perschin"}</h1>
                 <p>{"Hi, I'm Lev, a backend developer at LYNQTECH in Hamburg. LYNQTECH builds a cloud-based sales and billing platform for energy suppliers, and most of my day is spent with C# and .NET. I'm also an AWS Certified Developer – Associate."}</p>
-                <p>{"Before that, I studied computer science at the Hamburg University of Technology and worked for many years at its Institute for Product Management and Technology. There I built teaching software in virtual and augmented reality for Microsoft HoloLens, HTC VR headsets and tablets, as an alternative to traditional training for industrial workers."}</p>
+                <p>{"Before that, I studied computer science at the Hamburg University of Technology and spent several years as a student research assistant at its Institute of Production Management and Technology (IPMT). There I built teaching software in virtual and augmented reality for Microsoft HoloLens, HTC VR headsets and tablets, as an alternative to traditional training for industrial workers. In 2017 we won first place at the DigiRace hosted by Volkswagen Commercial Vehicles in Hanover."}</p>
                 <p>{"In my spare time I enjoy Rust – this site is written in it, using Yew and Tailwind CSS."}</p>
 
                 <nav class="flex justify-center gap-2" aria-label="Profiles">
