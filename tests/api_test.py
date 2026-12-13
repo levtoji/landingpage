@@ -98,8 +98,8 @@ limit = int(os.environ.get("NHIE_TEST_CREATE_LIMIT", "0"))
 if limit:
     created = 2  # the two creates above (one valid, one rejected deck) both count
     while created < limit:
-        ok({"action": "create", "name": "Spam", "deck": DECK, "custom": []})
+        ok({"action": "create", "name": "Spam", "deck": ["b0", "b1"], "custom": []})
         created += 1
-    expect_error({"action": "create", "name": "Spam", "deck": DECK, "custom": []}, 429, "rate_limited")
+    expect_error({"action": "create", "name": "Spam", "deck": ["b0", "b1"], "custom": []}, 429, "rate_limited")
 
 print("api ok")
