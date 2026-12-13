@@ -24,6 +24,11 @@ const MAX_CUSTOM_LEN = 160;
 const MAX_BODY = 65536;
 const MAX_ROOMS = 500;
 const ROOM_TTL = 86400;
+/** Rooms one client (IP address) may create per CREATE_WINDOW seconds. */
+const CREATE_LIMIT = 10;
+const CREATE_WINDOW = 3600;
+/** Upper bound for remembered clients, so the limiter file stays small. */
+const MAX_LIMIT_ENTRIES = 5000;
 const FILE_PREFIX = "<?php exit; ?>\n";
 const ALLOWED_ORIGINS = [
     'https://perschin.net',
@@ -196,9 +201,73 @@ function add_player(array &$room, string $name, bool $host): array
     return ['id' => $id, 'token' => $token];
 }
 
+/**
+ * Per-client limit for creating rooms. Clients are stored only as salted
+ * SHA-256 hashes of their IP address, together with the times of their
+ * recent creates; entries older than CREATE_WINDOW are dropped.
+ * Returns false when the client is over the limit.
+ */
+function allow_create(): bool
+{
+    $limit = (int) (getenv('NHIE_CREATE_LIMIT') ?: CREATE_LIMIT);
+    $dir = data_dir();
+
+    $salt_path = $dir . '/salt.php';
+    $salt = is_file($salt_path) ? substr((string) file_get_contents($salt_path), strlen(FILE_PREFIX)) : '';
+    if (strlen($salt) !== 64) {
+        $salt = bin2hex(random_bytes(32));
+        file_put_contents($salt_path, FILE_PREFIX . $salt, LOCK_EX);
+    }
+    $client = hash('sha256', $salt . ($_SERVER['REMOTE_ADDR'] ?? ''));
+
+    $handle = fopen($dir . '/limits.php', 'c+');
+    if ($handle === false) {
+        return true;
+    }
+    flock($handle, LOCK_EX);
+    $raw = stream_get_contents($handle);
+    $hits = json_decode(substr((string) $raw, strlen(FILE_PREFIX)), true);
+    if (!is_array($hits)) {
+        $hits = [];
+    }
+
+    $now = time();
+    foreach ($hits as $key => $times) {
+        $times = array_values(array_filter(
+            is_array($times) ? $times : [],
+            static function ($t) use ($now): bool {
+                return is_int($t) && $t > $now - CREATE_WINDOW;
+            }
+        ));
+        if ($times === []) {
+            unset($hits[$key]);
+        } else {
+            $hits[$key] = $times;
+        }
+    }
+
+    $mine = $hits[$client] ?? [];
+    $allowed = count($mine) < $limit;
+    if ($allowed) {
+        $mine[] = $now;
+        $hits[$client] = $mine;
+        if (count($hits) > MAX_LIMIT_ENTRIES) {
+            $hits = array_slice($hits, -MAX_LIMIT_ENTRIES, null, true);
+        }
+    }
+
+    ftruncate($handle, 0);
+    rewind($handle);
+    fwrite($handle, FILE_PREFIX . json_encode($hits));
+    fflush($handle);
+    flock($handle, LOCK_UN);
+    fclose($handle);
+    return $allowed;
+}
+
 function cleanup_rooms(): int
 {
-    $files = glob(data_dir() . '/*.php') ?: [];
+    $files = glob(data_dir() . '/[A-Z][A-Z][A-Z][A-Z].php') ?: [];
     $left = 0;
     foreach ($files as $file) {
         if (filemtime($file) < time() - ROOM_TTL) {
@@ -309,6 +378,10 @@ $token = is_string($input['token'] ?? null) ? $input['token'] : '';
 
 switch ($action) {
     case 'create':
+        if (!allow_create()) {
+            header('Retry-After: ' . CREATE_WINDOW);
+            fail(429, 'rate_limited');
+        }
         if (cleanup_rooms() >= MAX_ROOMS) {
             fail(503, 'too_many_rooms');
         }

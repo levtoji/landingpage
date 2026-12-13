@@ -5,6 +5,7 @@ CI runs it against `php -S`; it can also be pointed at the live site.
 """
 
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -90,5 +91,15 @@ r = ok({"action": "leave", "code": code, "token": host["token"]})["room"]
 assert r["players"] == [{"id": anna["id"], "name": "Anna", "score": 0, "host": True}], r
 assert ok({"action": "leave", "code": code, "token": anna["token"]}) == {"closed": True}
 assert call(query=f"action=state&code={code}")[0] == 404
+
+# Per-client create limit. Only when the server was started with a known
+# NHIE_CREATE_LIMIT (CI), so a run against the live site creates no extra rooms.
+limit = int(os.environ.get("NHIE_TEST_CREATE_LIMIT", "0"))
+if limit:
+    created = 2  # the two creates above (one valid, one rejected deck) both count
+    while created < limit:
+        ok({"action": "create", "name": "Spam", "deck": DECK, "custom": []})
+        created += 1
+    expect_error({"action": "create", "name": "Spam", "deck": DECK, "custom": []}, 429, "rate_limited")
 
 print("api ok")

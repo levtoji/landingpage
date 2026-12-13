@@ -105,6 +105,10 @@ impl ApiError {
                 "Du bist nicht mehr in diesem Raum.",
                 "You are no longer in this room.",
             ),
+            "rate_limited" => (
+                "Du hast gerade sehr viele Räume erstellt. Warte etwas und versuch es später nochmal.",
+                "You've created a lot of rooms just now. Please wait a while and try again.",
+            ),
             "too_many_rooms" | "no_free_code" => (
                 "Gerade sind zu viele Räume offen. Versuch es gleich nochmal.",
                 "Too many rooms are open right now. Please try again shortly.",
