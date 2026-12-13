@@ -1,5 +1,5 @@
-use gloo::timers::callback::Timeout;
-use rand::Rng;
+use crate::rng;
+use gloo_timers::callback::Timeout;
 use yew::prelude::*;
 
 #[derive(Clone, PartialEq, Properties)]
@@ -14,7 +14,7 @@ pub fn Particle(props: &ParticleProps) -> Html {
     let one = use_state(|| props.state);
     let one_cloned = one.clone();
     use_effect(move || {
-        Timeout::new(100 * rand::thread_rng().gen_range(1..=10), move || {
+        Timeout::new(100 * rng::range(1, 11), move || {
             one.set(!*one);
         })
         .forget();
