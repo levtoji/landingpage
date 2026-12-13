@@ -3,12 +3,14 @@
 mod questions;
 
 use crate::rng;
+use crate::route::Route;
 use gloo_events::{EventListener, EventListenerOptions};
 use questions::{Category, Lang, QUESTIONS};
 use std::collections::HashSet;
 use std::rc::Rc;
 use wasm_bindgen::JsCast;
 use yew::prelude::*;
+use yew_router::prelude::*;
 
 const LANG_KEY: &str = "nhie-lang";
 
@@ -113,6 +115,9 @@ pub fn NeverHaveIEver() -> Html {
 
     use_effect_with(game.lang, |lang| {
         if let Some(doc) = web_sys::window().and_then(|w| w.document()) {
+            if let Some(root) = doc.document_element() {
+                let _ = root.set_attribute("lang", if *lang == Lang::De { "de" } else { "en" });
+            }
             doc.set_title(match lang {
                 Lang::De => "Ich hab noch nie … – Lev Perschin",
                 Lang::En => "Never have I ever … – Lev Perschin",
@@ -201,13 +206,13 @@ pub fn NeverHaveIEver() -> Html {
     let total = game.deck.len();
     let card = if total == 0 {
         html! {
-            <div class="nhie-card text-center">
+            <div class="nhie-card brand-gradient text-center">
                 <p class="text-2xl font-semibold">{t("Wähle mindestens eine Kategorie.", "Pick at least one category.")}</p>
             </div>
         }
     } else if game.finished() {
         html! {
-            <div class="nhie-card text-center space-y-6" key="done">
+            <div class="nhie-card brand-gradient text-center space-y-6" key="done">
                 <p class="text-5xl">{"🏁"}</p>
                 <p class="text-2xl font-semibold">{t("Alle Karten gespielt!", "That's all the cards!")}</p>
                 <button onclick={on_reshuffle.clone()}
@@ -220,7 +225,7 @@ pub fn NeverHaveIEver() -> Html {
         let q = &QUESTIONS[game.deck[game.pos]];
         html! {
             <button key={game.pos} onclick={on_next.clone()}
-                class="nhie-card text-left cursor-pointer focus-visible:outline-4 focus-visible:outline-lime-400"
+                class="nhie-card brand-gradient text-left cursor-pointer focus-visible:outline-4 focus-visible:outline-lime-400"
                 aria-label={t("Nächste Karte", "Next card")}>
                 <span class="block text-sm uppercase tracking-widest text-white/80 mb-4">
                     {format!("{} {}", q.category.emoji(), q.category.label(lang))}
@@ -236,7 +241,7 @@ pub fn NeverHaveIEver() -> Html {
     html! {
         <main class="min-h-screen flex flex-col items-center px-4 py-6 sm:py-10 text-white">
             <header class="w-full max-w-2xl flex items-center justify-between gap-4 mb-6">
-                <a href="/" class="text-sm text-white/70 hover:text-white">{"← Lev Perschin"}</a>
+                <Link<Route> to={Route::Home} classes="text-sm text-white/70 hover:text-white">{"← Lev Perschin"}</Link<Route>>
                 <div class="flex rounded-full bg-white/10 p-1" role="group" aria-label="Language">
                     { lang_button(Lang::De, "DE") }
                     { lang_button(Lang::En, "EN") }

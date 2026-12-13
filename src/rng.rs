@@ -11,3 +11,8 @@ pub fn range(start: u32, end: u32) -> u32 {
 pub fn chance(p: f64) -> bool {
     js_sys::Math::random() < p
 }
+
+/// Uniform float in `[0, 1)`.
+pub fn unit() -> f64 {
+    js_sys::Math::random()
+}

@@ -1,16 +1,26 @@
 [package]
 name = "landingpage"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.85"
 
 [dependencies]
 gloo-events = "0.2"
-gloo-timers = "0.3"
 js-sys = "0.3"
 wasm-bindgen = "0.2"
-web-sys = { version = "0.3", features = ["Document", "Element", "KeyboardEvent", "Location", "Navigator", "Storage", "Window"] }
+web-sys = { version = "0.3", features = [
+    "CanvasRenderingContext2d",
+    "Document",
+    "Element",
+    "HtmlCanvasElement",
+    "KeyboardEvent",
+    "MediaQueryList",
+    "Navigator",
+    "Storage",
+    "Window",
+] }
 yew = { version = "0.23", features = ["csr"] }
+yew-router = "0.20"
 
 [profile.release]
 opt-level = "z"
