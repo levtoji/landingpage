@@ -4,18 +4,20 @@ use yew::prelude::*;
 use yew_router::prelude::*;
 
 const SKILLS: &[(&str, SkillKind)] = &[
+    ("C# / .NET", SkillKind::Language),
     ("Rust", SkillKind::Language),
-    ("C# (Unity)", SkillKind::Language),
     ("Python", SkillKind::Language),
     ("Java (Android)", SkillKind::Language),
     ("C/C++", SkillKind::Language),
     ("PHP", SkillKind::Language),
+    ("AWS", SkillKind::Web),
     ("HTML", SkillKind::Web),
-    ("CSS (Pure, Tailwind)", SkillKind::Web),
+    ("CSS (Tailwind)", SkillKind::Web),
     ("XML/YAML", SkillKind::Web),
     ("Git", SkillKind::Web),
-    ("Augmented Reality", SkillKind::Web),
-    ("Virtual Reality", SkillKind::Web),
+    ("Unity", SkillKind::Design),
+    ("Augmented Reality", SkillKind::Design),
+    ("Virtual Reality", SkillKind::Design),
     ("Blender", SkillKind::Design),
     ("AutoCAD", SkillKind::Design),
     ("FreeCAD", SkillKind::Design),
@@ -36,11 +38,12 @@ pub fn Home() -> Html {
         <main class="grid place-items-center min-h-screen px-4 py-8 sm:p-6">
             <article class="w-full max-w-3xl p-6 sm:p-8 rounded-xl shadow-lg brand-gradient text-slate-100 space-y-4 drop-shadow-md">
                 <h1 class="text-xl font-medium text-center">{"Lev Perschin"}</h1>
-                <p>{"Welcome, I am a computer science student, currently working on my master thesis. For many years I worked in the university as a programmer, mostly using C# in the Unity Engine and Java for Android. Currently, I play around with Rust, which already is one of my favorites."}</p>
-                <p>{"I worked for the institute for product management and technology at the technical university of Hamburg and have created teaching software in virtual and augmented reality. Through the years, we created tools for Microsoft HoloLens and the HTC VR Headsets and various tablets. The goal of the software was the creation of a teaching environment for workers in the industry as an alternative to traditional teaching methods."}</p>
-                <p>{"I also worked on some private projects, which never were published as most time was spent on projects at work. My current favorite language is Rust, which I have created this site with, using Yew and Tailwind CSS."}</p>
+                <p>{"Hi, I'm Lev, a backend developer at LYNQTECH in Hamburg. LYNQTECH builds a cloud-based sales and billing platform for energy suppliers, and most of my day is spent with C# and .NET. I'm also an AWS Certified Developer – Associate."}</p>
+                <p>{"Before that, I studied computer science at the Hamburg University of Technology and worked for many years at its Institute for Product Management and Technology. There I built teaching software in virtual and augmented reality for Microsoft HoloLens, HTC VR headsets and tablets, as an alternative to traditional training for industrial workers."}</p>
+                <p>{"In my spare time I enjoy Rust – this site is written in it, using Yew and Tailwind CSS."}</p>
 
                 <nav class="flex justify-center gap-2" aria-label="Profiles">
+                    <SocialLink label="LinkedIn" href="https://www.linkedin.com/in/lev-perschin-96082629a" icon={Icon::LinkedIn} />
                     <SocialLink label="Xing" href="https://www.xing.com/profile/Lev_Perschin" icon={Icon::Xing} />
                     <SocialLink label="GitHub" href="https://github.com/levtoji" icon={Icon::GitHub} />
                 </nav>
